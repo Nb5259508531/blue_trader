@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="بلو تریدر ۱.۶"
+        android:label="بلو تریدر ۱.۷"
         android:supportsRtl="true">
         <activity
             android:name=".MainActivity"
