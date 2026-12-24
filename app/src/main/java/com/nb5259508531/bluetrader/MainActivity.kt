@@ -1,5 +1,4 @@
 
-
 package com.nb5259508531.bluetrader
 
 import android.os.Bundle
@@ -10,13 +9,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,96 +22,79 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlueTraderApp() {
-    var autoMode by remember { mutableStateOf(false) }
-    var market by remember { mutableStateOf("SOL/IRT") }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
-    CompositionLocalProvider(
-        LocalLayoutDirection provides LayoutDirection.Rtl
+    var apiKey by remember { mutableStateOf("") }
+    var secretKey by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("کلید API هنوز ثبت نشده است") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        MaterialTheme {
-            Scaffold(
-                topBar = {
-                    TopAppBar(
-                        title = { Text("بلو تریدر") }
+        Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
+        Text("اتصال امن به رمزینکس")
+        Text("سرمایه اولیه: ۲٬۰۰۰٬۰۰۰ تومان")
+        Text("ریسک: متوسط")
+
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            label = { Text("API Key") },
+            modifier = Modifier.fillMaxWidth(),
+            visualTransformation = PasswordVisualTransformation()
+        )
+
+        OutlinedTextField(
+            value = secretKey,
+            onValueChange = { secretKey = it },
+            label = { Text("Secret Key") },
+            modifier = Modifier.fillMaxWidth(),
+            visualTransformation = PasswordVisualTransformation()
+        )
+
+        Button(
+            onClick = {
+                try {
+                    val masterKey = MasterKey.Builder(context)
+                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                        .build()
+
+                    val prefs = EncryptedSharedPreferences.create(
+                        context,
+                        "blue_trader_secure",
+                        masterKey,
+                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
                     )
+
+                    prefs.edit()
+                        .putString("api_key", apiKey)
+                        .putString("secret_key", secretKey)
+                        .apply()
+
+                    apiKey = ""
+                    secretKey = ""
+                    message = "کلیدها به‌صورت رمزگذاری‌شده ذخیره شدند."
+                } catch (e: Exception) {
+                    message = "ذخیره‌سازی امن ناموفق بود."
                 }
-            ) { padding ->
-                Column(
-                    Modifier.fillMaxSize()
-                        .padding(padding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("داشبورد بلو تریدر",
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold)
-                            Text("صرافی: رمزینکس")
-                            Text("سرمایه: ۲٬۰۰۰٬۰۰۰ تومان")
-                            Text("ریسک: متوسط")
-                            Text("بازار: $market")
-                        }
-                    }
-
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("تنظیمات ربات")
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("حالت خودکار آزمایشی")
-                                Switch(
-                                    checked = autoMode,
-                                    onCheckedChange = { autoMode = it }
-                                )
-                            }
-                            Text(
-                                if (autoMode) "حالت آزمایشی روشن است"
-                                else "حالت آزمایشی خاموش است"
-                            )
-                        }
-                    }
-
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("انتخاب بازار")
-                            listOf("SOL/IRT", "BTC/IRT", "ETH/IRT").forEach {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = market == it,
-                                        onClick = { market = it }
-                                    )
-                                    Text(it)
-                                }
-                            }
-                        }
-                    }
-
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("وضعیت اتصال")
-                            Text("رمزینکس: متصل نشده")
-                            Text("قیمت لحظه‌ای: در انتظار اتصال")
-                            Text("سیگنال: در انتظار تحلیل")
-                        }
-                    }
-
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("امنیت حساب")
-                            Text("کلید API را در کد یا GitHub قرار ندهید.")
-                            Text("معامله واقعی هنوز فعال نیست.")
-                        }
-                    }
-                }
-            }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("ذخیره امن کلیدها")
         }
+
+        Text(message)
+
+        Text("وضعیت اتصال: هنوز متصل نیست")
+        Text("قیمت لحظه‌ای: در انتظار اتصال")
+        Text("معامله واقعی: غیرفعال")
+        Text("فقط از API با دسترسی Read استفاده کنید.")
     }
 }
