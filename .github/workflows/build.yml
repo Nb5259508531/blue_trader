@@ -6,6 +6,9 @@ on:
     branches:
       - main
       - fix/403-diagnostics
+  pull_request:
+    branches:
+      - main
 
 jobs:
   build:
