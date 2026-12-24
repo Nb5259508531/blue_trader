@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -31,8 +32,9 @@ fun BlueTraderApp() {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var apiKey by remember { mutableStateOf("") }
     var secretKey by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("کلیدها را وارد و دکمه ذخیره را لمس کنید.") }
+    var message by remember { mutableStateOf("کلیدهای API را وارد و ذخیره کنید.") }
     var connectionStatus by remember { mutableStateOf("بررسی نشده") }
+    var accountSummary by remember { mutableStateOf("هنوز اطلاعات حساب دریافت نشده است.") }
     var keysSaved by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
 
@@ -57,10 +59,10 @@ fun BlueTraderApp() {
             if (keysSaved) {
                 apiKey = prefs.getString("api_key", "") ?: ""
                 secretKey = prefs.getString("secret_key", "") ?: ""
-                message = "کلیدهای قبلی در حافظه رمزگذاری‌شده گوشی پیدا شدند."
+                message = "کلیدهای رمزگذاری‌شده قبلی روی گوشی پیدا شدند."
             }
         } catch (_: Exception) {
-            message = "خواندن کلیدهای ذخیره‌شده ممکن نشد؛ دوباره وارد کنید."
+            message = "خواندن کلیدهای ذخیره‌شده ممکن نشد؛ کلیدها را دوباره وارد کنید."
         }
     }
 
@@ -69,27 +71,17 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۱.۳ — اتصال امن به رمزینکس")
-        Text("سرمایه آزمایشی: ۲٬۰۰۰٬۰۰۰ تومان")
-        Text("ریسک: متوسط")
-
+        Text("نسخه آزمایشی ۱.۵ — اتصال فقط‌خواندنی رمزینکس")
         OutlinedTextField(
-            value = apiKey,
-            onValueChange = { apiKey = it },
-            label = { Text("API Key") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
+            value = apiKey, onValueChange = { apiKey = it },
+            label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, visualTransformation = PasswordVisualTransformation()
         )
         OutlinedTextField(
-            value = secretKey,
-            onValueChange = { secretKey = it },
-            label = { Text("Secret Key") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
+            value = secretKey, onValueChange = { secretKey = it },
+            label = { Text("Secret Key") }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, visualTransformation = PasswordVisualTransformation()
         )
-
         Button(
             enabled = !isChecking,
             onClick = {
@@ -102,72 +94,115 @@ fun BlueTraderApp() {
                             .putString("api_key", apiKey.trim())
                             .putString("secret_key", secretKey.trim())
                             .commit()
-                        val verified = saved &&
+                        keysSaved = saved &&
                             prefs.getString("api_key", null) == apiKey.trim() &&
                             prefs.getString("secret_key", null) == secretKey.trim()
-                        keysSaved = verified
-                        message = if (verified) {
-                            "ذخیره موفق: هر دو کلید به‌صورت رمزگذاری‌شده روی گوشی ثبت شدند."
-                        } else {
-                            "ذخیره‌سازی تأیید نشد؛ دوباره تلاش کنید."
-                        }
+                        message = if (keysSaved) "کلیدها به‌صورت رمزگذاری‌شده فقط روی همین گوشی ذخیره شدند."
+                            else "ذخیره‌سازی تأیید نشد؛ دوباره تلاش کنید."
                     } catch (_: Exception) {
                         keysSaved = false
-                        message = "ذخیره امن ناموفق بود. کلیدها را دوباره وارد کنید."
+                        message = "ذخیره امن ناموفق بود."
                     }
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) { Text("ذخیره امن کلیدها") }
 
-        Text(if (keysSaved) "وضعیت کلیدها: ذخیره‌شده روی گوشی" else "وضعیت کلیدها: ذخیره نشده")
-        Text(message, style = MaterialTheme.typography.bodyMedium)
+        Text(if (keysSaved) "وضعیت کلیدها: ذخیره‌شده" else "وضعیت کلیدها: ذخیره نشده")
+        Text(message)
 
-        OutlinedButton(
-            enabled = !isChecking,
+        Button(
+            enabled = !isChecking && keysSaved,
             onClick = {
                 isChecking = true
-                connectionStatus = "در حال بررسی اینترنت..."
-                message = "این آزمایش فقط دسترسی عمومی به بازار رمزینکس را بررسی می‌کند؛ ورود به حساب را آزمایش نمی‌کند."
+                connectionStatus = "در حال احراز هویت..."
+                accountSummary = "در حال دریافت اطلاعات حساب..."
                 Thread {
-                    var status = "ناموفق"
-                    var detail = "دسترسی عمومی به رمزینکس برقرار نشد؛ اینترنت را بررسی کنید."
-                    var conn: HttpURLConnection? = null
+                    var status = "اتصال ناموفق"
+                    var detail = "احراز هویت انجام نشد. کلیدها و مجوز Read-only را بررسی کنید."
+                    var summary = "موجودی دریافت نشد."
                     try {
-                        conn = (URL("https://publicapi.ramzinex.com/exchange/api/v1.0/exchange/pairs")
-                            .openConnection() as HttpURLConnection).apply {
-                            requestMethod = "GET"
-                            connectTimeout = 12000
-                            readTimeout = 12000
+                        val prefs = securePrefs()
+                        val savedApiKey = prefs.getString("api_key", null)
+                            ?: throw IllegalStateException("کلید API ذخیره نشده است")
+                        val savedSecret = prefs.getString("secret_key", null)
+                            ?: throw IllegalStateException("Secret ذخیره نشده است")
+
+                        val loginUrl = URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
+                        val login = (loginUrl.openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 15000
+                            readTimeout = 15000
+                            doOutput = true
                             setRequestProperty("Accept", "application/json")
+                            setRequestProperty("Content-Type", "application/json")
                         }
-                        val code = conn.responseCode
-                        if (code in 200..299) {
-                            status = "دسترسی عمومی برقرار است"
-                            detail = "ارتباط اینترنتی با بازار رمزینکس برقرار شد. این نتیجه به معنی تأیید کلید API یا IP مجاز نیست."
-                        } else {
-                            detail = "سرویس عمومی رمزینکس پاسخ HTTP $code داد."
+                        val loginBody = JSONObject()
+                            .put("api_key", savedApiKey)
+                            .put("secret", savedSecret)
+                            .toString()
+                        login.outputStream.use { it.write(loginBody.toByteArray(Charsets.UTF_8)) }
+                        val loginCode = login.responseCode
+                        val loginText = (if (loginCode in 200..299) login.inputStream else login.errorStream)
+                            ?.bufferedReader()?.use { it.readText() } ?: ""
+                        login.disconnect()
+                        if (loginCode !in 200..299) {
+                            throw IllegalStateException("درخواست ورود پاسخ HTTP $loginCode داد.")
                         }
-                    } catch (_: Exception) {
-                        detail = "ارتباط با سرویس عمومی برقرار نشد؛ اینترنت یا محدودیت شبکه را بررسی کنید."
-                    } finally {
-                        conn?.disconnect()
+                        val loginJson = JSONObject(loginText)
+                        val loginData = loginJson.optJSONObject("data")
+                        val token = loginData?.optString("token")?.takeIf { it.isNotBlank() }
+                            ?: loginJson.optString("token").takeIf { it.isNotBlank() }
+                            ?: throw IllegalStateException("پاسخ ورود فاقد توکن معتبر بود.")
+
+                        val fundsUrl = URL("https://ramzinex.com/exchange/api/v1.0/exchange/users/me/funds/summaryDesktop")
+                        val funds = (fundsUrl.openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 15000
+                            readTimeout = 15000
+                            setRequestProperty("Accept", "application/json")
+                            setRequestProperty("Authorization2", "Bearer $token")
+                            setRequestProperty("x-api-key", savedApiKey)
+                        }
+                        val fundsCode = funds.responseCode
+                        val fundsText = (if (fundsCode in 200..299) funds.inputStream else funds.errorStream)
+                            ?.bufferedReader()?.use { it.readText() } ?: ""
+                        funds.disconnect()
+                        if (fundsCode !in 200..299) {
+                            throw IllegalStateException("درخواست موجودی پاسخ HTTP $fundsCode داد.")
+                        }
+                        val parsed = JSONObject(fundsText)
+                        status = "احراز هویت و دریافت پاسخ حساب موفق"
+                        detail = "اطلاعات حساب از رمزینکس دریافت شد. توکن فقط در حافظه موقت برنامه نگهداری و پس از پایان کار دور ریخته می‌شود."
+                        summary = parsed.toString(2)
+                    } catch (e: Exception) {
+                        detail = e.message ?: "خطای نامشخص در اتصال حساب"
                     }
                     mainHandler.post {
                         connectionStatus = status
                         message = detail
+                        accountSummary = summary
                         isChecking = false
                     }
                 }.start()
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (isChecking) "در حال بررسی..." else "بررسی اینترنت رمزینکس") }
+        ) { Text(if (isChecking) "در حال اتصال..." else "احراز هویت و دریافت موجودی") }
 
         HorizontalDivider()
-        Text("وضعیت ارتباط: $connectionStatus")
-        Text("قیمت لحظه‌ای: پس از تکمیل اتصال دریافت می‌شود")
-        Text("احراز هویت حساب: هنوز انجام نشده")
-        Text("معامله واقعی: غیرفعال")
-        Text("حالت ایمن: هیچ سفارشی ثبت نمی‌شود و برداشت غیرفعال است.")
+        Text("وضعیت اتصال حساب: $connectionStatus")
+        Text("پیام: $message")
+        Text("خلاصه پاسخ موجودی:")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Text(accountSummary, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        HorizontalDivider()
+        Text("حالت ایمن: فقط خواندن اطلاعات حساب")
+        Text("خرید، فروش، لغو سفارش و برداشت در این نسخه پیاده‌سازی نشده‌اند.")
+        Text("کلیدها و توکن به GitHub ارسال نمی‌شوند؛ توکن فقط در حافظه موقت است.")
     }
 }
