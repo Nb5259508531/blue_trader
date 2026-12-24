@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.nb5259508531.bluetrader.v12"
+        applicationId = "com.nb5259508531.bluetrader.v14"
         minSdk = 23
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.3"
+        versionCode = 14
+        versionName = "1.4"
     }
 
     compileOptions {

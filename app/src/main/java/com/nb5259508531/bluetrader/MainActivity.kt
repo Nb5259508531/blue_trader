@@ -69,7 +69,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۱.۳ — اتصال امن به رمزینکس")
+        Text("نسخه ۱.۴ — عیب‌یابی اتصال رمزینکس")
         Text("سرمایه آزمایشی: ۲٬۰۰۰٬۰۰۰ تومان")
         Text("ریسک: متوسط")
 
@@ -127,29 +127,44 @@ fun BlueTraderApp() {
             enabled = !isChecking,
             onClick = {
                 isChecking = true
-                connectionStatus = "در حال بررسی اینترنت..."
-                message = "این آزمایش فقط دسترسی عمومی به بازار رمزینکس را بررسی می‌کند؛ ورود به حساب را آزمایش نمی‌کند."
+                connectionStatus = "در حال بررسی دسترسی عمومی..."
+                message = "این آزمایش فقط بازار عمومی را بررسی می‌کند و هیچ‌یک از کلیدهای شما را ارسال نمی‌کند."
                 Thread {
                     var status = "ناموفق"
-                    var detail = "دسترسی عمومی به رمزینکس برقرار نشد؛ اینترنت را بررسی کنید."
+                    var detail = "پاسخی از سرویس عمومی دریافت نشد."
                     var conn: HttpURLConnection? = null
                     try {
                         conn = (URL("https://publicapi.ramzinex.com/exchange/api/v1.0/exchange/pairs")
                             .openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"
-                            connectTimeout = 12000
-                            readTimeout = 12000
+                            connectTimeout = 15000
+                            readTimeout = 15000
                             setRequestProperty("Accept", "application/json")
+                            instanceFollowRedirects = true
                         }
                         val code = conn.responseCode
+                        val responseText = try {
+                            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(700) }.orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                        val server = conn.getHeaderField("Server") ?: "نامشخص"
+                        val requestId = conn.getHeaderField("cf-ray")
+                            ?: conn.getHeaderField("x-request-id")
+                            ?: "ارائه نشد"
                         if (code in 200..299) {
                             status = "دسترسی عمومی برقرار است"
-                            detail = "ارتباط اینترنتی با بازار رمزینکس برقرار شد. این نتیجه به معنی تأیید کلید API یا IP مجاز نیست."
+                            detail = "بازار عمومی پاسخ موفق داد (HTTP $code). این نتیجه فقط دسترسی قیمت‌ها را تأیید می‌کند؛ کلید API و دسترسی حساب هنوز آزمایش نشده‌اند."
+                        } else if (code == 403) {
+                            detail = "سرور یا دروازه شبکه درخواست عمومی را با HTTP 403 رد کرد. این آزمایش کلیدهای شما را ارسال نکرده؛ بنابراین 403 به‌تنهایی نشانه اشتباه بودن API Key یا Secret نیست. سرور: $server | شناسه درخواست: $requestId" +
+                                if (responseText.isNotBlank()) "\nپاسخ سرور: $responseText" else ""
                         } else {
-                            detail = "سرویس عمومی رمزینکس پاسخ HTTP $code داد."
+                            detail = "سرویس عمومی پاسخ HTTP $code داد. سرور: $server | شناسه درخواست: $requestId" +
+                                if (responseText.isNotBlank()) "\nپاسخ سرور: $responseText" else ""
                         }
-                    } catch (_: Exception) {
-                        detail = "ارتباط با سرویس عمومی برقرار نشد؛ اینترنت یا محدودیت شبکه را بررسی کنید."
+                    } catch (e: Exception) {
+                        detail = "خطای شبکه: ${e.javaClass.simpleName}: ${e.message ?: "بدون جزئیات"}. اینترنت یا دسترسی شبکه به دامنه رمزینکس را بررسی کنید."
                     } finally {
                         conn?.disconnect()
                     }
@@ -161,13 +176,17 @@ fun BlueTraderApp() {
                 }.start()
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (isChecking) "در حال بررسی..." else "بررسی اینترنت رمزینکس") }
+        ) { Text(if (isChecking) "در حال بررسی..." else "آزمایش دسترسی عمومی رمزینکس") }
 
         HorizontalDivider()
-        Text("وضعیت ارتباط: $connectionStatus")
-        Text("قیمت لحظه‌ای: پس از تکمیل اتصال دریافت می‌شود")
-        Text("احراز هویت حساب: هنوز انجام نشده")
+        Text("وضعیت دسترسی عمومی: $connectionStatus")
+        Text("قیمت لحظه‌ای: پس از موفقیت دسترسی عمومی قابل دریافت است")
+        Text("احراز هویت حساب: هنوز آزمایش نشده")
         Text("معامله واقعی: غیرفعال")
         Text("حالت ایمن: هیچ سفارشی ثبت نمی‌شود و برداشت غیرفعال است.")
+        Text(
+            "توجه: این نسخه فقط خطای دسترسی عمومی را دقیق‌تر گزارش می‌کند. تا زمانی که روش رسمی احراز هویت حساب با مستندات قطعی تطبیق داده و جداگانه آزمایش نشود، اتصال حساب و معامله فعال نخواهد شد.",
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
