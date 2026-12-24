@@ -71,7 +71,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه آزمایشی ۱.۵ — اتصال فقط‌خواندنی رمزینکس")
+        Text("نسخه آزمایشی ۱.۶ — اتصال فقط‌خواندنی رمزینکس")
         OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(),
@@ -136,6 +136,7 @@ fun BlueTraderApp() {
                             doOutput = true
                             setRequestProperty("Accept", "application/json")
                             setRequestProperty("Content-Type", "application/json")
+                            setRequestProperty("x-api-key", savedApiKey)
                         }
                         val loginBody = JSONObject()
                             .put("api_key", savedApiKey)
