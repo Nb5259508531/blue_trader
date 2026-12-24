@@ -71,7 +71,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه آزمایشی ۱.۶ — اتصال فقط‌خواندنی رمزینکس")
+        Text("نسخه آزمایشی ۱.۷ — عیب‌یابی اتصال فقط‌خواندنی رمزینکس")
         OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(),
@@ -148,7 +148,10 @@ fun BlueTraderApp() {
                             ?.bufferedReader()?.use { it.readText() } ?: ""
                         login.disconnect()
                         if (loginCode !in 200..299) {
-                            throw IllegalStateException("درخواست ورود پاسخ HTTP $loginCode داد.")
+                            val server = login.getHeaderField("Server") ?: "نامشخص"
+                            val requestId = login.getHeaderField("cf-ray") ?: login.getHeaderField("x-request-id") ?: "ارائه نشد"
+                            val safeBody = loginText.take(500).replace(savedApiKey, "[API KEY پنهان]").replace(savedSecret, "[SECRET پنهان]")
+                            throw IllegalStateException("مرحله ورود (getToken) با HTTP $loginCode رد شد. سرور: $server | شناسه درخواست: $requestId | پاسخ: $safeBody")
                         }
                         val loginJson = JSONObject(loginText)
                         val loginData = loginJson.optJSONObject("data")
@@ -170,7 +173,10 @@ fun BlueTraderApp() {
                             ?.bufferedReader()?.use { it.readText() } ?: ""
                         funds.disconnect()
                         if (fundsCode !in 200..299) {
-                            throw IllegalStateException("درخواست موجودی پاسخ HTTP $fundsCode داد.")
+                            val server = funds.getHeaderField("Server") ?: "نامشخص"
+                            val requestId = funds.getHeaderField("cf-ray") ?: funds.getHeaderField("x-request-id") ?: "ارائه نشد"
+                            val safeBody = fundsText.take(500).replace(savedApiKey, "[API KEY پنهان]").replace(savedSecret, "[SECRET پنهان]").replace(token, "[TOKEN پنهان]")
+                            throw IllegalStateException("ورود موفق بود، اما مرحله دریافت موجودی با HTTP $fundsCode رد شد. سرور: $server | شناسه درخواست: $requestId | پاسخ: $safeBody")
                         }
                         val parsed = JSONObject(fundsText)
                         status = "احراز هویت و دریافت پاسخ حساب موفق"
