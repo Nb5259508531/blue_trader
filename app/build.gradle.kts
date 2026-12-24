@@ -13,7 +13,8 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = 2
-        versionName = "1.0"
+        versionName = "1.1"
+
     }
 
     compileOptions {
