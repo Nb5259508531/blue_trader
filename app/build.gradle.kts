@@ -10,11 +10,11 @@ android {
 
     defaultConfig {
         // Keep the existing applicationId so this version updates the installed app.
-        applicationId = "com.nb5259508531.bluetrader.v12"
+        applicationId = "com.nb5259508531.bluetrader.v17"
         minSdk = 23
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.6"
+        versionCode = 16
+        versionName = "1.7"
     }
 
     compileOptions {
