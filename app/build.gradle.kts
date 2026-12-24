@@ -13,8 +13,8 @@ android {
         applicationId = "com.nb5259508531.bluetrader.v12"
         minSdk = 23
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.5"
+        versionCode = 15
+        versionName = "1.6"
     }
 
     compileOptions {
