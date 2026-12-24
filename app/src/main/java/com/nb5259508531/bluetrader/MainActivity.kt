@@ -113,7 +113,6 @@ fun BlueTraderApp() {
                     Thread {
                         var status = "اتصال ناموفق"
                         var detail = "ارتباط با رمزینکس برقرار نشد. اینترنت را بررسی و دوباره تلاش کنید."
-                        var token: String? = null
                         var httpCode = -1
                         try {
                             val url = URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
@@ -134,10 +133,10 @@ fun BlueTraderApp() {
                             if (httpCode in 200..299) {
                                 val json = JSONObject(responseText)
                                 val data = json.optJSONObject("data")
-                                token = data?.optString("token")?.takeIf { it.isNotBlank() }
+                                val receivedToken = data?.optString("token")?.takeIf { it.isNotBlank() }
                                     ?: json.optString("token").takeIf { it.isNotBlank() }
-                                if (token != null) {
-                                    securePrefs().edit().putString("access_token", token).apply()
+                                if (receivedToken != null) {
+                                    securePrefs().edit().putString("access_token", receivedToken).apply()
                                     status = "متصل"
                                     detail = "ورود به رمزینکس موفق بود. کلیدها و توکن به‌صورت رمزگذاری‌شده ذخیره شدند."
                                 } else {
