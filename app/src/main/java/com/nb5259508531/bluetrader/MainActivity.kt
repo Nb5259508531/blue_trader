@@ -71,7 +71,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه آزمایشی ۱.۸ — عیب‌یابی اتصال فقط‌خواندنی رمزینکس")
+        Text("نسخه ۱.۹ — عیب‌یابی احراز هویت رمزینکس")
         OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(),
@@ -119,7 +119,7 @@ fun BlueTraderApp() {
                 accountSummary = "در حال دریافت اطلاعات حساب..."
                 Thread {
                     var status = "اتصال ناموفق"
-                    var detail = "احراز هویت انجام نشد. کلیدها و مجوز Read-only را بررسی کنید."
+                    var detail = "احراز هویت انجام نشد."
                     var summary = "موجودی دریافت نشد."
                     try {
                         val prefs = securePrefs()
@@ -128,15 +128,14 @@ fun BlueTraderApp() {
                         val savedSecret = prefs.getString("secret_key", null)
                             ?: throw IllegalStateException("Secret ذخیره نشده است")
 
-                        val loginUrl = URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
-                        val login = (loginUrl.openConnection() as HttpURLConnection).apply {
+                        val login = (URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
+                            .openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
-                            connectTimeout = 15000
-                            readTimeout = 15000
+                            connectTimeout = 20000
+                            readTimeout = 20000
                             doOutput = true
                             setRequestProperty("Accept", "application/json")
-                            setRequestProperty("Content-Type", "application/json")
-                            setRequestProperty("x-api-key", savedApiKey)
+                            setRequestProperty("Content-Type", "application/json; charset=utf-8")
                         }
                         val loginBody = JSONObject()
                             .put("api_key", savedApiKey)
@@ -144,46 +143,61 @@ fun BlueTraderApp() {
                             .toString()
                         login.outputStream.use { it.write(loginBody.toByteArray(Charsets.UTF_8)) }
                         val loginCode = login.responseCode
-                        val loginText = (if (loginCode in 200..299) login.inputStream else login.errorStream)
-                            ?.bufferedReader()?.use { it.readText() } ?: ""
+                        val loginType = login.contentType ?: "نامشخص"
+                        val loginServer = login.getHeaderField("Server") ?: "نامشخص"
+                        val loginRequestId = login.getHeaderField("x-request-id")
+                            ?: login.getHeaderField("cf-ray") ?: "ارائه نشد"
+                        val loginText = try {
+                            val stream = if (loginCode in 200..299) login.inputStream else login.errorStream
+                            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                        } catch (_: Exception) { "" }
                         login.disconnect()
+
                         if (loginCode !in 200..299) {
-                            val server = login.getHeaderField("Server") ?: "نامشخص"
-                            val requestId = login.getHeaderField("cf-ray") ?: login.getHeaderField("x-request-id") ?: "ارائه نشد"
-                            val safeBody = loginText.take(500).replace(savedApiKey, "[API KEY پنهان]").replace(savedSecret, "[SECRET پنهان]")
-                            throw IllegalStateException("مرحله ورود (getToken) با HTTP $loginCode رد شد. سرور: $server | شناسه درخواست: $requestId | پاسخ: $safeBody")
+                            val htmlOrCdn = loginText.contains("SotoonCDN", ignoreCase = true) ||
+                                loginText.contains("<html", ignoreCase = true) ||
+                                loginType.contains("text/html", ignoreCase = true)
+                            detail = if (loginCode == 403 && htmlOrCdn) {
+                                "HTTP 403 در مرحله getToken: پاسخ HTML از لایه وب/CDN رمزینکس دریافت شد، نه پاسخ JSON احراز هویت. سرور: $loginServer | نوع پاسخ: $loginType | شناسه درخواست: $loginRequestId. این خطا به‌تنهایی اشتباه بودن API Key یا Secret را ثابت نمی‌کند."
+                            } else {
+                                "مرحله getToken با HTTP $loginCode رد شد. سرور: $loginServer | نوع پاسخ: $loginType | شناسه درخواست: $loginRequestId. مجوز IP و دسترسی API Key را بررسی کنید."
+                            }
+                            throw IllegalStateException(detail)
                         }
+
                         val loginJson = JSONObject(loginText)
                         val loginData = loginJson.optJSONObject("data")
-                        val token = loginData?.optString("token")?.takeIf { it.isNotBlank() }
-                            ?: loginJson.optString("token").takeIf { it.isNotBlank() }
-                            ?: throw IllegalStateException("پاسخ ورود فاقد توکن معتبر بود.")
+                        val token = loginData?.optString("token")?.takeIf { it.isNotBlank() && it != "null" }
+                            ?: loginJson.optString("token").takeIf { it.isNotBlank() && it != "null" }
+                            ?: throw IllegalStateException("پاسخ موفق getToken فاقد توکن معتبر بود.")
 
-                        val fundsUrl = URL("https://ramzinex.com/exchange/api/v1.0/exchange/users/me/funds/summaryDesktop")
-                        val funds = (fundsUrl.openConnection() as HttpURLConnection).apply {
+                        val funds = (URL("https://ramzinex.com/exchange/api/v1.0/exchange/users/me/funds/summaryDesktop")
+                            .openConnection() as HttpURLConnection).apply {
                             requestMethod = "GET"
-                            connectTimeout = 15000
-                            readTimeout = 15000
+                            connectTimeout = 20000
+                            readTimeout = 20000
                             setRequestProperty("Accept", "application/json")
                             setRequestProperty("Authorization2", "Bearer $token")
                             setRequestProperty("x-api-key", savedApiKey)
                         }
                         val fundsCode = funds.responseCode
-                        val fundsText = (if (fundsCode in 200..299) funds.inputStream else funds.errorStream)
-                            ?.bufferedReader()?.use { it.readText() } ?: ""
+                        val fundsText = try {
+                            val stream = if (fundsCode in 200..299) funds.inputStream else funds.errorStream
+                            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                        } catch (_: Exception) { "" }
                         funds.disconnect()
                         if (fundsCode !in 200..299) {
-                            val server = funds.getHeaderField("Server") ?: "نامشخص"
-                            val requestId = funds.getHeaderField("cf-ray") ?: funds.getHeaderField("x-request-id") ?: "ارائه نشد"
-                            val safeBody = fundsText.take(500).replace(savedApiKey, "[API KEY پنهان]").replace(savedSecret, "[SECRET پنهان]").replace(token, "[TOKEN پنهان]")
-                            throw IllegalStateException("ورود موفق بود، اما مرحله دریافت موجودی با HTTP $fundsCode رد شد. سرور: $server | شناسه درخواست: $requestId | پاسخ: $safeBody")
+                            throw IllegalStateException("ورود موفق بود، اما دریافت اطلاعات حساب با HTTP $fundsCode رد شد. توکن و کلیدها نمایش داده نمی‌شوند.")
                         }
+
                         val parsed = JSONObject(fundsText)
                         status = "احراز هویت و دریافت پاسخ حساب موفق"
-                        detail = "اطلاعات حساب از رمزینکس دریافت شد. توکن فقط در حافظه موقت برنامه نگهداری و پس از پایان کار دور ریخته می‌شود."
+                        detail = "ورود به رمزینکس موفق بود. اطلاعات حساب دریافت شد؛ هیچ سفارشی ثبت نشده است."
                         summary = parsed.toString(2)
                     } catch (e: Exception) {
-                        detail = e.message ?: "خطای نامشخص در اتصال حساب"
+                        if (detail == "احراز هویت انجام نشد.") {
+                            detail = e.message ?: "خطای نامشخص در اتصال حساب"
+                        }
                     }
                     mainHandler.post {
                         connectionStatus = status
@@ -209,7 +223,7 @@ fun BlueTraderApp() {
         }
         HorizontalDivider()
         Text("حالت ایمن: فقط خواندن اطلاعات حساب")
-        Text("خرید، فروش، لغو سفارش و برداشت در این نسخه پیاده‌سازی نشده‌اند.")
+        Text("خرید، فروش، لغو سفارش و برداشت غیرفعال است.")
         Text("کلیدها و توکن به GitHub ارسال نمی‌شوند؛ توکن فقط در حافظه موقت است.")
     }
 }
