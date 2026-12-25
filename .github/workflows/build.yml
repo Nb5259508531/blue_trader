@@ -19,8 +19,8 @@ jobs:
       - name: Build APK
         run: |
           gradle assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk blue-trader-v2.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk blue-trader-v2.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Blue-Trader-v2.0-APK
-          path: blue-trader-v2.0.apk
+          name: Blue-Trader-v2.1-APK
+          path: blue-trader-v2.1.apk
