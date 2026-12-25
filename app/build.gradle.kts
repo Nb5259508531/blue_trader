@@ -9,12 +9,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Keep the existing applicationId so this version updates the installed app.
+        // Keep the installed v1.8 application ID so v1.9 updates it without a package conflict.
         applicationId = "com.nb5259508531.bluetrader.v18"
         minSdk = 23
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.8"
+        versionCode = 19
+        versionName = "1.9"
     }
 
     compileOptions {
