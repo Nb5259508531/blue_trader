@@ -368,7 +368,7 @@ fun BlueTraderApp() {
 
         HorizontalDivider()
         Text("وضعیت احراز هویت: $connectionStatus")
-        Text("قیمت‌های لحظه‌ای بازار:\\n$marketPrice", style = MaterialTheme.typography.titleMedium)
+        Text("قیمت‌های لحظه‌ای بازار:\n$marketPrice", style = MaterialTheme.typography.titleMedium)
         Text(marketStatus, style = MaterialTheme.typography.bodySmall)
         Text("دریافت قیمت عمومی بدون API Key و مستقل از احراز هویت انجام می‌شود.")
         Text("معامله واقعی: غیرفعال")
