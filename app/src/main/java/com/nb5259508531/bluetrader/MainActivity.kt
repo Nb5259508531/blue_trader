@@ -1,6 +1,10 @@
 package com.nb5259508531.bluetrader
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
+import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -36,6 +40,7 @@ fun BlueTraderApp() {
     var connectionStatus by remember { mutableStateOf("بررسی نشده") }
     var keysSaved by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
+    var diagnosticReport by remember { mutableStateOf("هنوز گزارشی ثبت نشده است.") }
 
     fun securePrefs() = run {
         val masterKey = MasterKey.Builder(context.applicationContext)
@@ -70,7 +75,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۲.۰ — گزارش فنی احراز هویت رمزینکس")
+        Text("نسخه ۲.۱ — گزارش فنی احراز هویت رمزینکس")
         Text("حالت ایمن: فقط احراز هویت و خواندن اطلاعات؛ ثبت سفارش و برداشت غیرفعال است.")
 
         OutlinedTextField(
@@ -123,6 +128,16 @@ fun BlueTraderApp() {
         Text(message, style = MaterialTheme.typography.bodyMedium)
 
         Button(
+            enabled = diagnosticReport != "هنوز گزارشی ثبت نشده است.",
+            onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("گزارش فنی بلو تریدر", diagnosticReport))
+                Toast.makeText(context, "گزارش فنی کپی شد؛ کلیدها و رمزها در آن نیستند.", Toast.LENGTH_LONG).show()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("کپی گزارش فنی برای ارسال") }
+
+        Button(
             enabled = !isChecking && keysSaved,
             onClick = {
                 isChecking = true
@@ -133,6 +148,7 @@ fun BlueTraderApp() {
                 Thread {
                     var status = "ناموفق"
                     var detail = "احراز هویت انجام نشد."
+                    var report = ""
                     var conn: HttpURLConnection? = null
                     try {
                         val url = URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
@@ -191,6 +207,8 @@ fun BlueTraderApp() {
                                     val safeExcerpt = responseText
                                         .replace(Regex("<[^>]*>"), " ")
                                         .replace(Regex("\\s+"), " ")
+                                        .replace(key, "[API_KEY]", ignoreCase = false)
+                                        .replace(secret, "[SECRET]", ignoreCase = false)
                                         .take(350)
                                     "HTTP 403 از لایه وب/CDN دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt. این خطا به‌تنهایی اشتباه بودن API Key را ثابت نمی‌کند."
                                 }
@@ -207,9 +225,19 @@ fun BlueTraderApp() {
                     } finally {
                         conn?.disconnect()
                     }
+                    report = """
+بلو تریدر ۲.۱ - گزارش تشخیصی
+زمان: ${java.time.Instant.now()}
+میزبان: ramzinex.com
+مسیر: /exchange/api/v1.0/exchange/auth/api_key/getToken
+نتیجه: ${status}
+جزئیات: ${detail}
+""".trimIndent()
+                    // Report contains response diagnostics only; never API credentials or tokens.
                     mainHandler.post {
                         connectionStatus = status
                         message = detail
+                        diagnosticReport = report
                         isChecking = false
                     }
                 }.start()
