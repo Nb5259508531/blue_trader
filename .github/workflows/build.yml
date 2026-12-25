@@ -23,4 +23,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Blue-Trader-v2.0-APK
-          path: blue-trader-v1.9.apk
+          path: blue-trader-v2.0.apk
