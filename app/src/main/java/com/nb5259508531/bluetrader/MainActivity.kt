@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONObject
+import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -28,6 +32,37 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme { BlueTraderApp() } }
     }
+}
+
+
+private fun findSolIrtPrice(value: Any?): String? {
+    when (value) {
+        is JSONObject -> {
+            val text = value.toString()
+            val hasSol = text.contains("SOL", ignoreCase = true)
+            val hasIrt = text.contains("IRT", ignoreCase = true)
+            val hasId = value.has("id") || value.has("pair_id") || value.has("pairId")
+            val priceKeys = listOf("last_price", "lastPrice", "last", "price", "sell", "buy")
+            if (hasSol && hasIrt && hasId) {
+                for (key in priceKeys) {
+                    val v = value.opt(key)
+                    if (v is Number || (v is String && v.toDoubleOrNull() != null)) return v.toString()
+                }
+            }
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val found = findSolIrtPrice(value.opt(keys.next()))
+                if (found != null) return found
+            }
+        }
+        is JSONArray -> {
+            for (i in 0 until value.length()) {
+                val found = findSolIrtPrice(value.opt(i))
+                if (found != null) return found
+            }
+        }
+    }
+    return null
 }
 
 @Composable
@@ -41,6 +76,8 @@ fun BlueTraderApp() {
     var keysSaved by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
     var diagnosticReport by remember { mutableStateOf("هنوز گزارشی ثبت نشده است.") }
+    var marketPrice by remember { mutableStateOf("در حال دریافت قیمت عمومی...") }
+    var marketStatus by remember { mutableStateOf("اتصال مستقل از API Key") }
 
     fun securePrefs() = run {
         val masterKey = MasterKey.Builder(context.applicationContext)
@@ -53,6 +90,43 @@ fun BlueTraderApp() {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+    }
+
+    LaunchedEffect("public_market_feed") {
+        while (true) {
+            val result = withContext(Dispatchers.IO) {
+                var connection: HttpURLConnection? = null
+                try {
+                    val url = URL("https://publicapi.ramzinex.com/exchange/api/v1.0/exchange/pairs")
+                    connection = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 15000
+                        readTimeout = 15000
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        "خطای HTTP $code در خوراک عمومی"
+                    } else {
+                        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val json = JSONObject(body)
+                        val price = findSolIrtPrice(json)
+                        if (price != null) price else "بازار SOL/IRT در پاسخ عمومی پیدا نشد"
+                    }
+                } catch (e: Exception) {
+                    "دریافت ناموفق: ${e.javaClass.simpleName}"
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+            marketPrice = result
+            marketStatus = if (result.startsWith("خطا") || result.startsWith("دریافت") || result.startsWith("بازار")) {
+                "خوراک عمومی در دسترس نیست"
+            } else {
+                "آخرین داده از بازار عمومی رمزینکس"
+            }
+            delay(15000)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -247,7 +321,9 @@ fun BlueTraderApp() {
 
         HorizontalDivider()
         Text("وضعیت احراز هویت: $connectionStatus")
-        Text("قیمت لحظه‌ای: پس از احراز هویت و تکمیل اتصال دریافت می‌شود")
+        Text("قیمت لحظه‌ای SOL/IRT: $marketPrice", style = MaterialTheme.typography.titleMedium)
+        Text(marketStatus, style = MaterialTheme.typography.bodySmall)
+        Text("دریافت قیمت عمومی بدون API Key و مستقل از احراز هویت انجام می‌شود.")
         Text("معامله واقعی: غیرفعال")
         Text("برداشت: غیرفعال")
         Text("نکته امنیتی: کلیدها و توکن در پیام‌های خطا یا صفحه نمایش داده نمی‌شوند.")
