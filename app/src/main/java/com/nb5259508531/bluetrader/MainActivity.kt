@@ -196,7 +196,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۲.۲ — بازار عمومی مستقل و بررسی اتصال حساب")
+        Text("نسخه ۲.۴ — بازار عمومی مستقل و بررسی اتصال حساب")
         Text("حالت ایمن: فقط احراز هویت و خواندن اطلاعات؛ ثبت سفارش و برداشت غیرفعال است.")
 
         OutlinedTextField(
@@ -280,7 +280,6 @@ fun BlueTraderApp() {
                             doOutput = true
                             setRequestProperty("Accept", "application/json")
                             setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                            setRequestProperty("x-api-key", key)
                         }
                         val body = JSONObject()
                             .put("api_key", key)
@@ -334,10 +333,24 @@ fun BlueTraderApp() {
                                         .take(350)
                                     "HTTP 403 از لایه وب/CDN دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt. این خطا به‌تنهایی اشتباه بودن API Key را ثابت نمی‌کند."
                                 }
-                                code == 403 ->
-                                    "HTTP 403 دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader. دسترسی شبکه یا محدودیت IP/API Key ممکن است مانع درخواست باشد."
-                                code == 401 || code == 400 ->
-                                    "رمزینکس HTTP $code برگرداند. اطلاعات ورود یا دسترسی تعریف‌شده برای API Key باید بررسی شود."
+                                code == 403 -> {
+                                    val safeExcerpt = responseText
+                                        .replace(Regex("<[^>]*>"), " ")
+                                        .replace(Regex("\\s+"), " ")
+                                        .let { text -> if (key.isNotBlank()) text.replace(key, "[API_KEY]") else text }
+                                        .let { text -> if (secret.isNotBlank()) text.replace(secret, "[SECRET]") else text }
+                                        .take(500)
+                                    "HTTP 403 دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt"
+                                }
+                                code == 401 || code == 400 -> {
+                                    val safeExcerpt = responseText
+                                        .replace(Regex("<[^>]*>"), " ")
+                                        .replace(Regex("\\s+"), " ")
+                                        .let { text -> if (key.isNotBlank()) text.replace(key, "[API_KEY]") else text }
+                                        .let { text -> if (secret.isNotBlank()) text.replace(secret, "[SECRET]") else text }
+                                        .take(500)
+                                    "رمزینکس HTTP $code برگرداند. جزئیات پاسخ: $safeExcerpt"
+                                }
                                 else ->
                                     "رمزینکس HTTP $code برگرداند (نوع پاسخ: $contentType)."
                             }
@@ -348,7 +361,7 @@ fun BlueTraderApp() {
                         conn?.disconnect()
                     }
                     report = """
-بلو تریدر ۲.۲ - گزارش تشخیصی
+بلو تریدر ۲.۴ - گزارش تشخیصی
 زمان ثبت گزارش (میلی‌ثانیه): ${System.currentTimeMillis()}
 میزبان: ramzinex.com
 مسیر: /exchange/api/v1.0/exchange/auth/api_key/getToken
