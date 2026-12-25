@@ -70,7 +70,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۱.۹ — آزمایش احراز هویت رمزینکس")
+        Text("نسخه ۲.۰ — گزارش فنی احراز هویت رمزینکس")
         Text("حالت ایمن: فقط احراز هویت و خواندن اطلاعات؛ ثبت سفارش و برداشت غیرفعال است.")
 
         OutlinedTextField(
@@ -151,6 +151,18 @@ fun BlueTraderApp() {
                         conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                         val code = conn.responseCode
                         val contentType = conn.contentType ?: "نامشخص"
+                        // Capture response-side diagnostics only; never log credentials or request body.
+                        fun header(vararg names: String): String {
+                            for (name in names) {
+                                val value = conn.getHeaderField(name)
+                                if (!value.isNullOrBlank()) return value.take(180)
+                            }
+                            return "ندارد"
+                        }
+                        val requestId = header("X-Request-ID", "X-Request-Id", "Request-Id", "X-Correlation-ID", "X-Trace-ID")
+                        val serverHeader = header("Server")
+                        val viaHeader = header("Via")
+                        val edgeHeader = header("X-Sotoon", "X-Cache", "CF-Ray", "X-CDN")
                         val responseText = try {
                             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                             stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
@@ -175,10 +187,15 @@ fun BlueTraderApp() {
                                 responseText.contains("<html", ignoreCase = true) ||
                                 contentType.contains("text/html", ignoreCase = true)
                             detail = when {
-                                code == 403 && looksLikeCdn ->
-                                    "HTTP 403 از لایه وب/CDN رمزینکس دریافت شد (پاسخ HTML از نوع $contentType). این پاسخ به‌تنهایی ثابت نمی‌کند API Key اشتباه است؛ درخواست پیش از پاسخ JSON سرویس رد شده است."
+                                code == 403 && looksLikeCdn -> {
+                                    val safeExcerpt = responseText
+                                        .replace(Regex("<[^>]*>"), " ")
+                                        .replace(Regex("\\s+"), " ")
+                                        .take(350)
+                                    "HTTP 403 از لایه وب/CDN دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt. این خطا به‌تنهایی اشتباه بودن API Key را ثابت نمی‌کند."
+                                }
                                 code == 403 ->
-                                    "HTTP 403 از میزبان خصوصی رمزینکس دریافت شد. دسترسی شبکه یا محدودیت IP/API Key ممکن است مانع درخواست باشد."
+                                    "HTTP 403 دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader. دسترسی شبکه یا محدودیت IP/API Key ممکن است مانع درخواست باشد."
                                 code == 401 || code == 400 ->
                                     "رمزینکس HTTP $code برگرداند. اطلاعات ورود یا دسترسی تعریف‌شده برای API Key باید بررسی شود."
                                 else ->
