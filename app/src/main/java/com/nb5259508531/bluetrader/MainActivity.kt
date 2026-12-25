@@ -207,8 +207,8 @@ fun BlueTraderApp() {
                                     val safeExcerpt = responseText
                                         .replace(Regex("<[^>]*>"), " ")
                                         .replace(Regex("\\s+"), " ")
-                                        .replace(key, "[API_KEY]", ignoreCase = false)
-                                        .replace(secret, "[SECRET]", ignoreCase = false)
+                                        .let { text -> if (key.isNotBlank()) text.replace(key, "[API_KEY]") else text }
+                                        .let { text -> if (secret.isNotBlank()) text.replace(secret, "[SECRET]") else text }
                                         .take(350)
                                     "HTTP 403 از لایه وب/CDN دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt. این خطا به‌تنهایی اشتباه بودن API Key را ثابت نمی‌کند."
                                 }
@@ -227,7 +227,7 @@ fun BlueTraderApp() {
                     }
                     report = """
 بلو تریدر ۲.۱ - گزارش تشخیصی
-زمان: ${java.time.Instant.now()}
+زمان ثبت گزارش (میلی‌ثانیه): ${System.currentTimeMillis()}
 میزبان: ramzinex.com
 مسیر: /exchange/api/v1.0/exchange/auth/api_key/getToken
 نتیجه: ${status}
