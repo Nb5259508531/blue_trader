@@ -35,34 +35,83 @@ class MainActivity : ComponentActivity() {
 }
 
 
-private fun findSolIrtPrice(value: Any?): String? {
+private fun findNumericPrice(value: Any?): String? {
+    val priceKeys = listOf(
+        "last_price", "lastPrice", "last", "price",
+        "sell", "buy", "close", "last_trade_price", "lastTradePrice"
+    )
     when (value) {
         is JSONObject -> {
-            val text = value.toString()
-            val hasSol = text.contains("SOL", ignoreCase = true)
-            val hasIrt = text.contains("IRT", ignoreCase = true)
-            val hasId = value.has("id") || value.has("pair_id") || value.has("pairId")
-            val priceKeys = listOf("last_price", "lastPrice", "last", "price", "sell", "buy")
-            if (hasSol && hasIrt && hasId) {
-                for (key in priceKeys) {
-                    val v = value.opt(key)
-                    if (v is Number || (v is String && v.toDoubleOrNull() != null)) return v.toString()
-                }
+            for (key in priceKeys) {
+                val candidate = value.opt(key)
+                if (candidate is Number) return candidate.toString()
+                if (candidate is String && candidate.toDoubleOrNull() != null) return candidate
             }
             val keys = value.keys()
             while (keys.hasNext()) {
-                val found = findSolIrtPrice(value.opt(keys.next()))
+                val found = findNumericPrice(value.opt(keys.next()))
                 if (found != null) return found
             }
         }
         is JSONArray -> {
-            for (i in 0 until value.length()) {
-                val found = findSolIrtPrice(value.opt(i))
+            for (index in 0 until value.length()) {
+                val found = findNumericPrice(value.opt(index))
                 if (found != null) return found
             }
         }
     }
     return null
+}
+
+private fun findPairPrice(value: Any?, base: String, quote: String): String? {
+    when (value) {
+        is JSONObject -> {
+            val text = value.toString()
+            val hasBase = text.contains(base, ignoreCase = true)
+            val hasQuote = text.contains(quote, ignoreCase = true)
+            val hasPairId = value.has("id") || value.has("pair_id") || value.has("pairId")
+            if (hasBase && hasQuote && hasPairId) {
+                val price = findNumericPrice(value)
+                if (price != null) return price
+            }
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val found = findPairPrice(value.opt(keys.next()), base, quote)
+                if (found != null) return found
+            }
+        }
+        is JSONArray -> {
+            for (index in 0 until value.length()) {
+                val found = findPairPrice(value.opt(index), base, quote)
+                if (found != null) return found
+            }
+        }
+    }
+    return null
+}
+
+private fun extractMarketPrices(body: String): String {
+    val trimmed = body.trimStart()
+    val root: Any = when {
+        trimmed.startsWith("{") -> JSONObject(body)
+        trimmed.startsWith("[") -> JSONArray(body)
+        else -> return "پاسخ بازار قالب JSON شناخته‌شده ندارد."
+    }
+
+    val lines = mutableListOf<String>()
+    for (base in listOf("BTC", "ETH", "SOL")) {
+        val quote = listOf("IRT", "IRR").firstOrNull { findPairPrice(root, base, it) != null }
+        if (quote != null) {
+            val price = findPairPrice(root, base, quote)
+            if (price != null) lines.add("$base/$quote: $price")
+        }
+    }
+    return if (lines.isNotEmpty()) {
+        lines.joinToString("\\n")
+    } else {
+        "پاسخ عمومی دریافت شد، اما قیمت BTC/ETH/SOL از ساختار فعلی قابل استخراج نبود. نمونه پاسخ: " +
+            body.take(350).replace("\\s+".toRegex(), " ")
+    }
 }
 
 @Composable
@@ -109,9 +158,7 @@ fun BlueTraderApp() {
                         "خطای HTTP $code در خوراک عمومی"
                     } else {
                         val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        val json = JSONObject(body)
-                        val price = findSolIrtPrice(json)
-                        if (price != null) price else "بازار SOL/IRT در پاسخ عمومی پیدا نشد"
+                        extractMarketPrices(body)
                     }
                 } catch (e: Exception) {
                     "دریافت ناموفق: ${e.javaClass.simpleName}"
@@ -149,7 +196,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۲.۱ — گزارش فنی احراز هویت رمزینکس")
+        Text("نسخه ۲.۲ — بازار عمومی مستقل و بررسی اتصال حساب")
         Text("حالت ایمن: فقط احراز هویت و خواندن اطلاعات؛ ثبت سفارش و برداشت غیرفعال است.")
 
         OutlinedTextField(
@@ -300,7 +347,7 @@ fun BlueTraderApp() {
                         conn?.disconnect()
                     }
                     report = """
-بلو تریدر ۲.۱ - گزارش تشخیصی
+بلو تریدر ۲.۲ - گزارش تشخیصی
 زمان ثبت گزارش (میلی‌ثانیه): ${System.currentTimeMillis()}
 میزبان: ramzinex.com
 مسیر: /exchange/api/v1.0/exchange/auth/api_key/getToken
@@ -321,7 +368,7 @@ fun BlueTraderApp() {
 
         HorizontalDivider()
         Text("وضعیت احراز هویت: $connectionStatus")
-        Text("قیمت لحظه‌ای SOL/IRT: $marketPrice", style = MaterialTheme.typography.titleMedium)
+        Text("قیمت‌های لحظه‌ای بازار:\\n$marketPrice", style = MaterialTheme.typography.titleMedium)
         Text(marketStatus, style = MaterialTheme.typography.bodySmall)
         Text("دریافت قیمت عمومی بدون API Key و مستقل از احراز هویت انجام می‌شود.")
         Text("معامله واقعی: غیرفعال")
