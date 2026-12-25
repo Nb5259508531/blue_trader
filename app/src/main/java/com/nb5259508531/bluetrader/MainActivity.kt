@@ -71,7 +71,7 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه آزمایشی ۱.۷ — عیب‌یابی اتصال فقط‌خواندنی رمزینکس")
+        Text("نسخه آزمایشی ۱.۸ — عیب‌یابی اتصال فقط‌خواندنی رمزینکس")
         OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(),
