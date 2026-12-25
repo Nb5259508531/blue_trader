@@ -280,6 +280,7 @@ fun BlueTraderApp() {
                             doOutput = true
                             setRequestProperty("Accept", "application/json")
                             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                            setRequestProperty("x-api-key", key)
                         }
                         val body = JSONObject()
                             .put("api_key", key)
