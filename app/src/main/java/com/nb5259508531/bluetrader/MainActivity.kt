@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -31,7 +32,7 @@ fun BlueTraderApp() {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var apiKey by remember { mutableStateOf("") }
     var secretKey by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("کلیدها را وارد و دکمه ذخیره را لمس کنید.") }
+    var message by remember { mutableStateOf("کلیدهای API را وارد و ذخیره کنید؛ سپس احراز هویت را آزمایش کنید.") }
     var connectionStatus by remember { mutableStateOf("بررسی نشده") }
     var keysSaved by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
@@ -57,10 +58,10 @@ fun BlueTraderApp() {
             if (keysSaved) {
                 apiKey = prefs.getString("api_key", "") ?: ""
                 secretKey = prefs.getString("secret_key", "") ?: ""
-                message = "کلیدهای قبلی در حافظه رمزگذاری‌شده گوشی پیدا شدند."
+                message = "کلیدهای قبلی به‌صورت رمزگذاری‌شده روی گوشی پیدا شدند."
             }
         } catch (_: Exception) {
-            message = "خواندن کلیدهای ذخیره‌شده ممکن نشد؛ دوباره وارد کنید."
+            message = "خواندن کلیدهای ذخیره‌شده ممکن نشد؛ کلیدها را دوباره وارد کنید."
         }
     }
 
@@ -69,9 +70,8 @@ fun BlueTraderApp() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۱.۳ — اتصال امن به رمزینکس")
-        Text("سرمایه آزمایشی: ۲٬۰۰۰٬۰۰۰ تومان")
-        Text("ریسک: متوسط")
+        Text("نسخه ۱.۹ — آزمایش احراز هویت رمزینکس")
+        Text("حالت ایمن: فقط احراز هویت و خواندن اطلاعات؛ ثبت سفارش و برداشت غیرفعال است.")
 
         OutlinedTextField(
             value = apiKey,
@@ -102,12 +102,11 @@ fun BlueTraderApp() {
                             .putString("api_key", apiKey.trim())
                             .putString("secret_key", secretKey.trim())
                             .commit()
-                        val verified = saved &&
+                        keysSaved = saved &&
                             prefs.getString("api_key", null) == apiKey.trim() &&
                             prefs.getString("secret_key", null) == secretKey.trim()
-                        keysSaved = verified
-                        message = if (verified) {
-                            "ذخیره موفق: هر دو کلید به‌صورت رمزگذاری‌شده روی گوشی ثبت شدند."
+                        message = if (keysSaved) {
+                            "ذخیره امن موفق بود. کلیدها فقط روی همین گوشی رمزگذاری می‌شوند."
                         } else {
                             "ذخیره‌سازی تأیید نشد؛ دوباره تلاش کنید."
                         }
@@ -123,33 +122,71 @@ fun BlueTraderApp() {
         Text(if (keysSaved) "وضعیت کلیدها: ذخیره‌شده روی گوشی" else "وضعیت کلیدها: ذخیره نشده")
         Text(message, style = MaterialTheme.typography.bodyMedium)
 
-        OutlinedButton(
-            enabled = !isChecking,
+        Button(
+            enabled = !isChecking && keysSaved,
             onClick = {
                 isChecking = true
-                connectionStatus = "در حال بررسی اینترنت..."
-                message = "این آزمایش فقط دسترسی عمومی به بازار رمزینکس را بررسی می‌کند؛ ورود به حساب را آزمایش نمی‌کند."
+                connectionStatus = "در حال احراز هویت..."
+                message = "درخواست امن getToken به میزبان خصوصی رمزینکس ارسال می‌شود. کلیدها در پیام خطا نمایش داده نمی‌شوند."
+                val key = apiKey.trim()
+                val secret = secretKey.trim()
                 Thread {
                     var status = "ناموفق"
-                    var detail = "دسترسی عمومی به رمزینکس برقرار نشد؛ اینترنت را بررسی کنید."
+                    var detail = "احراز هویت انجام نشد."
                     var conn: HttpURLConnection? = null
                     try {
-                        conn = (URL("https://publicapi.ramzinex.com/exchange/api/v1.0/exchange/pairs")
-                            .openConnection() as HttpURLConnection).apply {
-                            requestMethod = "GET"
-                            connectTimeout = 12000
-                            readTimeout = 12000
+                        val url = URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
+                        conn = (url.openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 20000
+                            readTimeout = 20000
+                            doOutput = true
                             setRequestProperty("Accept", "application/json")
+                            setRequestProperty("Content-Type", "application/json; charset=utf-8")
                         }
+                        val body = JSONObject()
+                            .put("api_key", key)
+                            .put("secret", secret)
+                            .toString()
+                        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                         val code = conn.responseCode
-                        if (code in 200..299) {
-                            status = "دسترسی عمومی برقرار است"
-                            detail = "ارتباط اینترنتی با بازار رمزینکس برقرار شد. این نتیجه به معنی تأیید کلید API یا IP مجاز نیست."
-                        } else {
-                            detail = "سرویس عمومی رمزینکس پاسخ HTTP $code داد."
+                        val contentType = conn.contentType ?: "نامشخص"
+                        val responseText = try {
+                            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                        } catch (_: Exception) {
+                            ""
                         }
-                    } catch (_: Exception) {
-                        detail = "ارتباط با سرویس عمومی برقرار نشد؛ اینترنت یا محدودیت شبکه را بررسی کنید."
+
+                        if (code in 200..299) {
+                            val json = try { JSONObject(responseText) } catch (_: Exception) { JSONObject() }
+                            val data = json.optJSONObject("data")
+                            val token = data?.optString("token")?.takeIf { !it.isNullOrBlank() && it != "null" }
+                                ?: json.optString("token").takeIf { it.isNotBlank() && it != "null" }
+                            if (!token.isNullOrBlank()) {
+                                securePrefs().edit().putString("auth_token", token).apply()
+                                status = "احراز هویت موفق"
+                                detail = "رمزینکس توکن ورود را تأیید کرد. توکن به‌صورت رمزگذاری‌شده روی گوشی نگهداری می‌شود؛ هیچ سفارشی ثبت نشده است."
+                            } else {
+                                detail = "پاسخ HTTP $code دریافت شد، اما توکن در قالب مورد انتظار نبود (نوع پاسخ: $contentType)."
+                            }
+                        } else {
+                            val looksLikeCdn = responseText.contains("SotoonCDN", ignoreCase = true) ||
+                                responseText.contains("<html", ignoreCase = true) ||
+                                contentType.contains("text/html", ignoreCase = true)
+                            detail = when {
+                                code == 403 && looksLikeCdn ->
+                                    "HTTP 403 از لایه وب/CDN رمزینکس دریافت شد (پاسخ HTML از نوع $contentType). این پاسخ به‌تنهایی ثابت نمی‌کند API Key اشتباه است؛ درخواست پیش از پاسخ JSON سرویس رد شده است."
+                                code == 403 ->
+                                    "HTTP 403 از میزبان خصوصی رمزینکس دریافت شد. دسترسی شبکه یا محدودیت IP/API Key ممکن است مانع درخواست باشد."
+                                code == 401 || code == 400 ->
+                                    "رمزینکس HTTP $code برگرداند. اطلاعات ورود یا دسترسی تعریف‌شده برای API Key باید بررسی شود."
+                                else ->
+                                    "رمزینکس HTTP $code برگرداند (نوع پاسخ: $contentType)."
+                            }
+                        }
+                    } catch (e: Exception) {
+                        detail = "ارتباط با میزبان خصوصی رمزینکس برقرار نشد: ${e.javaClass.simpleName}. کلیدها ارسال یا نمایش داده نمی‌شوند."
                     } finally {
                         conn?.disconnect()
                     }
@@ -161,13 +198,13 @@ fun BlueTraderApp() {
                 }.start()
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (isChecking) "در حال بررسی..." else "بررسی اینترنت رمزینکس") }
+        ) { Text(if (isChecking) "در حال بررسی..." else "آزمایش احراز هویت رمزینکس") }
 
         HorizontalDivider()
-        Text("وضعیت ارتباط: $connectionStatus")
-        Text("قیمت لحظه‌ای: پس از تکمیل اتصال دریافت می‌شود")
-        Text("احراز هویت حساب: هنوز انجام نشده")
+        Text("وضعیت احراز هویت: $connectionStatus")
+        Text("قیمت لحظه‌ای: پس از احراز هویت و تکمیل اتصال دریافت می‌شود")
         Text("معامله واقعی: غیرفعال")
-        Text("حالت ایمن: هیچ سفارشی ثبت نمی‌شود و برداشت غیرفعال است.")
+        Text("برداشت: غیرفعال")
+        Text("نکته امنیتی: کلیدها و توکن در پیام‌های خطا یا صفحه نمایش داده نمی‌شوند.")
     }
 }
