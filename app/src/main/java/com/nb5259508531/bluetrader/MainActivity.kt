@@ -107,9 +107,9 @@ private fun extractMarketPrices(body: String): String {
         }
     }
     return if (lines.isNotEmpty()) {
-        lines.joinToString("\\n")
+        lines.joinToString("\n")
     } else {
-        "پاسخ عمومی دریافت شد، اما قیمت BTC/ETH/SOL از ساختار فعلی قابل استخراج نبود. نمونه پاسخ: " +
+        "بازار: پاسخ عمومی دریافت شد، اما قیمت BTC/ETH/SOL از ساختار فعلی قابل استخراج نبود. نمونه پاسخ: " +
             body.take(350).replace("\\s+".toRegex(), " ")
     }
 }
