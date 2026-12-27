@@ -1,6 +1,13 @@
 package com.nb5259508531.bluetrader
 
 import android.os.Bundle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -41,6 +48,23 @@ fun BalochTraderApp() {
     var dialogType by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("حساب آزمایشی فعال است؛ هیچ اتصال یا معامله واقعی انجام نمی‌شود.") }
     var autoTrade by remember { mutableStateOf(false) }
+    var prices by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var priceStatus by remember { mutableStateOf("در حال دریافت قیمت‌ها...") }
+    var lastPriceUpdate by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                val result = withContext(Dispatchers.IO) { loadBitpinPrices() }
+                prices = result
+                priceStatus = if (result.isEmpty()) "قیمت‌ها دریافت نشد؛ برای تلاش دوباره چند لحظه صبر کنید." else "قیمت‌ها از بازار عمومی بیت‌پین دریافت شد."
+                lastPriceUpdate = java.text.SimpleDateFormat("HH:mm:ss", Locale("fa", "IR")).format(java.util.Date())
+            } catch (e: Exception) {
+                priceStatus = "دریافت قیمت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
+            }
+            delay(30_000)
+        }
+    }
     val amount = amountText.toLongOrNull() ?: 0L
 
     MaterialTheme {
@@ -61,6 +85,17 @@ fun BalochTraderApp() {
                         Text(if (page == "خانه") "موجودی آزمایشی" else "موجودی کیف پول", style = MaterialTheme.typography.titleMedium)
                         Text(toman(balance), style = MaterialTheme.typography.headlineMedium)
                         Text("این موجودی ساختگی و مخصوص تمرین است.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (page == "خانه" || page == "تحلیل بازار") {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("قیمت‌های بازار بیت‌پین", style = MaterialTheme.typography.titleLarge)
+                        PriceLine("بیت‌کوین (BTC/IRT)", prices["BTC"])
+                        PriceLine("اتریوم (ETH/IRT)", prices["ETH"])
+                        PriceLine("سولانا (SOL/IRT)", prices["SOL"])
+                        Text(priceStatus, style = MaterialTheme.typography.bodySmall)
+                        if (lastPriceUpdate.isNotEmpty()) Text("آخرین به‌روزرسانی: $lastPriceUpdate", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -84,8 +119,8 @@ fun BalochTraderApp() {
                 }
                 "تحلیل بازار" -> {
                     Text("تحلیل بازار", style = MaterialTheme.typography.titleLarge)
-                    Text("در این مرحله فقط صفحه اولیه آماده شده است. قیمت زنده بیت‌پین هنوز متصل نیست.")
                     Text("نمادهای هدف: BTC، ETH و SOL")
+                    Text(priceStatus, style = MaterialTheme.typography.bodySmall)
                 }
                 "خرید و فروش" -> {
                     Text("معاملات آزمایشی", style = MaterialTheme.typography.titleLarge)
@@ -177,5 +212,59 @@ fun BalochTraderApp() {
 private fun MenuButton(label: String, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Text(label)
+    }
+}
+
+
+@Composable
+private fun PriceLine(name: String, price: String?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(name, style = MaterialTheme.typography.bodyMedium)
+        Text(price ?: "—", style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+private fun loadBitpinPrices(): Map<String, String> {
+    val connection = (URL("https://api.bitpin.org/api/v1/mkt/tickers/").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 12_000
+        readTimeout = 12_000
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val root = body.trim()
+        val rows = when {
+            root.startsWith("[") -> JSONArray(root)
+            root.startsWith("{") -> {
+                val obj = JSONObject(root)
+                when {
+                    obj.has("results") -> obj.optJSONArray("results") ?: JSONArray()
+                    obj.has("data") && obj.opt("data") is JSONArray -> obj.optJSONArray("data") ?: JSONArray()
+                    else -> JSONArray().apply { put(obj) }
+                }
+            }
+            else -> JSONArray()
+        }
+        val output = mutableMapOf<String, String>()
+        for (i in 0 until rows.length()) {
+            val item = rows.optJSONObject(i) ?: continue
+            val symbol = (item.optString("symbol", "") + " " + item.optString("market", "")).uppercase()
+            val coin = when {
+                symbol.contains("BTC") -> "BTC"
+                symbol.contains("ETH") -> "ETH"
+                symbol.contains("SOL") -> "SOL"
+                else -> continue
+            }
+            val rawPrice = listOf("last", "last_price", "price", "lastPrice", "close")
+                .firstNotNullOfOrNull { key -> item.optString(key, "").takeIf { it.isNotBlank() && it != "null" && it != "0" } }
+            if (rawPrice != null) {
+                val number = rawPrice.toDoubleOrNull()
+                output[coin] = if (number != null) NumberFormat.getNumberInstance(Locale("fa", "IR")).format(number) else rawPrice
+            }
+        }
+        return output
+    } finally {
+        connection.disconnect()
     }
 }
