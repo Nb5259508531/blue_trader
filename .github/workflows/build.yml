@@ -17,6 +17,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install launcher icon
+        run: |
+          mkdir -p app/src/main/res/mipmap-nodpi
+          base64 -d app/src/main/icon/ic_launcher.jpg.b64 > app/src/main/res/mipmap-nodpi/ic_launcher.jpg
+          file app/src/main/res/mipmap-nodpi/ic_launcher.jpg
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
