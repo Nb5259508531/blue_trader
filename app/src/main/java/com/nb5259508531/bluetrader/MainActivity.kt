@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
@@ -24,11 +25,25 @@ import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Locale
 
+private val BalochColors = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF082F49),
+    secondary = Color(0xFF2DD4BF),
+    tertiary = Color(0xFFFBBF24),
+    background = Color(0xFF0B1224),
+    onBackground = Color(0xFFE5EEF9),
+    surface = Color(0xFF14213D),
+    onSurface = Color(0xFFE5EEF9),
+    surfaceVariant = Color(0xFF203252),
+    onSurfaceVariant = Color(0xFFB8C7DC),
+    error = Color(0xFFF87171)
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = BalochColors) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     BalochTraderApp()
                 }
