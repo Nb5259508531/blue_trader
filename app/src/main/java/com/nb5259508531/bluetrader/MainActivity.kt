@@ -66,6 +66,8 @@ fun BalochTraderApp() {
     var prices by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var priceStatus by remember { mutableStateOf("در حال دریافت قیمت‌ها...") }
     var lastPriceUpdate by remember { mutableStateOf("") }
+    var selectedCoin by remember { mutableStateOf("BTC") }
+    var transactions by remember { mutableStateOf(listOf<String>()) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -140,6 +142,12 @@ fun BalochTraderApp() {
                 }
                 "خرید و فروش" -> {
                     Text("معاملات آزمایشی", style = MaterialTheme.typography.titleLarge)
+                    Text("انتخاب ارز")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("BTC", "ETH", "SOL").forEach { coin ->
+                            FilterChip(selected = selectedCoin == coin, onClick = { selectedCoin = coin }, label = { Text(coin) })
+                        }
+                    }
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it.filter(Char::isDigit).take(12) },
@@ -150,7 +158,10 @@ fun BalochTraderApp() {
                     Button(onClick = {
                         if (amount > 0 && amount <= balance) {
                             balance -= amount
-                            message = "خرید آزمایشی به مبلغ ${toman(amount)} ثبت شد. کارمزد و قیمت بازار واقعی لحاظ نشده است."
+                            val stamp = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale("fa", "IR")).format(java.util.Date())
+                            val record = "خرید دمو | $selectedCoin | ${toman(amount)} | $stamp"
+                            transactions = listOf(record) + transactions
+                            message = "خرید آزمایشی $selectedCoin به مبلغ ${toman(amount)} ثبت شد و در گزارش معاملات ذخیره شد."
                         } else message = "مبلغ نامعتبر است یا موجودی کافی نیست."
                     }, modifier = Modifier.fillMaxWidth()) { Text("خرید دمو") }
                     OutlinedButton(onClick = {
@@ -166,7 +177,15 @@ fun BalochTraderApp() {
                 }
                 "گزارش معاملات" -> {
                     Text("گزارش معاملات", style = MaterialTheme.typography.titleLarge)
-                    Text(message)
+                    if (transactions.isEmpty()) {
+                        Text("هنوز معامله‌ای در این نسخه ثبت نشده است.")
+                    } else {
+                        transactions.forEach { item ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Text(item, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
                 }
                 "تنظیمات" -> {
                     Text("تنظیمات", style = MaterialTheme.typography.titleLarge)
@@ -272,7 +291,7 @@ private fun loadBitpinPrices(): Map<String, String> {
                 symbol.contains("SOL") -> "SOL"
                 else -> continue
             }
-            val rawPrice = listOf("last", "last_price", "price", "lastPrice", "close")
+            val rawPrice = listOf("price", "last", "last_price", "lastPrice", "close")
                 .firstNotNullOfOrNull { key -> item.optString(key, "").takeIf { it.isNotBlank() && it != "null" && it != "0" } }
             if (rawPrice != null) {
                 val number = rawPrice.toDoubleOrNull()
