@@ -1,6 +1,7 @@
 package com.nb5259508531.bluetrader
 
 import android.os.Bundle
+import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -67,7 +68,8 @@ fun BalochTraderApp() {
     var priceStatus by remember { mutableStateOf("در حال دریافت قیمت‌ها...") }
     var lastPriceUpdate by remember { mutableStateOf("") }
     var selectedCoin by remember { mutableStateOf("BTC") }
-    var transactions by remember { mutableStateOf(listOf<String>()) }
+    val preferences = remember { getSharedPreferences("baloch_trader", MODE_PRIVATE) }
+    var transactions by remember { mutableStateOf(loadTransactions(preferences)) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -161,6 +163,7 @@ fun BalochTraderApp() {
                             val stamp = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale("fa", "IR")).format(java.util.Date())
                             val record = "خرید دمو | $selectedCoin | ${toman(amount)} | $stamp"
                             transactions = listOf(record) + transactions
+                            saveTransactions(preferences, transactions)
                             message = "خرید آزمایشی $selectedCoin به مبلغ ${toman(amount)} ثبت شد و در گزارش معاملات ذخیره شد."
                         } else message = "مبلغ نامعتبر است یا موجودی کافی نیست."
                     }, modifier = Modifier.fillMaxWidth()) { Text("خرید دمو") }
@@ -259,44 +262,82 @@ private fun PriceLine(name: String, price: String?) {
     }
 }
 
+private fun loadTransactions(preferences: SharedPreferences): List<String> {
+    return try {
+        val array = JSONArray(preferences.getString("transactions", "[]") ?: "[]")
+        (0 until array.length()).mapNotNull { array.optString(it).takeIf { value -> value.isNotBlank() } }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveTransactions(preferences: SharedPreferences, items: List<String>) {
+    val array = JSONArray()
+    items.take(200).forEach { array.put(it) }
+    preferences.edit().putString("transactions", array.toString()).apply()
+}
+
 private fun loadBitpinPrices(): Map<String, String> {
     val connection = (URL("https://api.bitpin.org/api/v1/mkt/tickers/").openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
-        connectTimeout = 12_000
-        readTimeout = 12_000
+        connectTimeout = 15_000
+        readTimeout = 15_000
         setRequestProperty("Accept", "application/json")
+        setRequestProperty("User-Agent", "BalochTrader/1.1 Android")
     }
     try {
         val body = connection.inputStream.bufferedReader().use { it.readText() }
         val root = body.trim()
-        val rows = when {
-            root.startsWith("[") -> JSONArray(root)
-            root.startsWith("{") -> {
-                val obj = JSONObject(root)
-                when {
-                    obj.has("results") -> obj.optJSONArray("results") ?: JSONArray()
-                    obj.has("data") && obj.opt("data") is JSONArray -> obj.optJSONArray("data") ?: JSONArray()
-                    else -> JSONArray().apply { put(obj) }
+        val rows = mutableListOf<Pair<String, JSONObject>>()
+        fun collect(value: Any?, inheritedSymbol: String = "") {
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) collect(value.opt(i), inheritedSymbol)
+                is JSONObject -> {
+                    val symbol = sequenceOf("symbol", "market", "pair", "ticker", "name")
+                        .map { value.optString(it, "") }
+                        .firstOrNull { it.isNotBlank() && it != "null" } ?: inheritedSymbol
+                    val priceKeys = listOf("price", "last", "last_price", "lastPrice", "close", "last_trade_price")
+                    if (priceKeys.any { key ->
+                        val raw = value.optString(key, "")
+                        raw.isNotBlank() && raw != "null" && raw != "0"
+                    }) rows.add(symbol to value)
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val child = value.opt(key)
+                        if (child is JSONObject || child is JSONArray) {
+                            val childSymbol = if (key.contains("BTC", true) || key.contains("ETH", true) || key.contains("SOL", true)) key else symbol
+                            collect(child, childSymbol)
+                        }
+                    }
                 }
             }
-            else -> JSONArray()
         }
+        when {
+            root.startsWith("[") -> collect(JSONArray(root))
+            root.startsWith("{") -> collect(JSONObject(root))
+            else -> throw IllegalStateException("پاسخ قیمت نامعتبر است")
+        }
+
         val output = mutableMapOf<String, String>()
-        for (i in 0 until rows.length()) {
-            val item = rows.optJSONObject(i) ?: continue
-            val symbol = (item.optString("symbol", "") + " " + item.optString("market", "")).uppercase()
+        for ((symbolRaw, item) in rows) {
+            val symbol = symbolRaw.uppercase().replace("/", "_").replace("-", "_")
             val coin = when {
                 symbol.contains("BTC") -> "BTC"
                 symbol.contains("ETH") -> "ETH"
                 symbol.contains("SOL") -> "SOL"
                 else -> continue
             }
-            val rawPrice = listOf("price", "last", "last_price", "lastPrice", "close")
-                .firstNotNullOfOrNull { key -> item.optString(key, "").takeIf { it.isNotBlank() && it != "null" && it != "0" } }
-            if (rawPrice != null) {
-                val number = rawPrice.toDoubleOrNull()
-                output[coin] = if (number != null) NumberFormat.getNumberInstance(Locale("fa", "IR")).format(number) else rawPrice
-            }
+            // فقط بازار تومانی را انتخاب می‌کنیم تا قیمت بازار USDT با تومان اشتباه نشود.
+            if (!(symbol.contains("IRT") || symbol.contains("TMN") || symbolRaw.isBlank())) continue
+            val rawPrice = listOf("price", "last", "last_price", "lastPrice", "close", "last_trade_price")
+                .firstNotNullOfOrNull { key ->
+                    val raw = item.optString(key, "")
+                    raw.takeIf { it.isNotBlank() && it != "null" && it != "0" }
+                } ?: continue
+            val number = rawPrice.replace(",", "").toDoubleOrNull() ?: continue
+            if (number <= 0.0) continue
+            output[coin] = NumberFormat.getNumberInstance(Locale("fa", "IR")).format(number)
         }
         return output
     } finally {
