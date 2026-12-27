@@ -95,6 +95,10 @@ fun BalochTraderApp() {
         ) {
             Text("بلوچ تریدر", style = MaterialTheme.typography.headlineLarge)
             Text("BALOCH TRADER  •  ویژه بیت‌پین", style = MaterialTheme.typography.titleSmall)
+            Text("نسخه ۱.۱", style = MaterialTheme.typography.labelSmall)
+            Button(onClick = { page = "گزارش معاملات" }, modifier = Modifier.fillMaxWidth()) {
+                Text("مشاهده گزارش معاملات")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = { page = "خانه" }, label = { Text("حالت دمو") })
                 AssistChip(onClick = { message = "اتصال واقعی هنوز راه‌اندازی نشده است." }, label = { Text("بیت‌پین: متصل نیست") })
