@@ -1,12 +1,6 @@
 package com.nb5259508531.bluetrader
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
-import android.widget.Toast
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -15,17 +9,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
-import org.json.JSONObject
-import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.DecimalFormat
+import kotlin.math.max
+
+private data class Coin(val symbol: String, val title: String)
+private data class Trade(val side: String, val symbol: String, val amount: Double, val price: Double, val time: String)
+private val coins = listOf(
+    Coin("BTC_IRT", "بیت‌کوین"), Coin("ETH_IRT", "اتریوم"),
+    Coin("SOL_IRT", "سولانا"), Coin("USDT_IRT", "تتر")
+)
+private fun money(v: Double) = DecimalFormat("#,##0.##").format(v)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,359 +36,149 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-
-private fun findNumericPrice(value: Any?): String? {
-    val priceKeys = listOf(
-        "last_price", "lastPrice", "last", "price",
-        "sell", "buy", "close", "last_trade_price", "lastTradePrice"
-    )
-    when (value) {
-        is JSONObject -> {
-            for (key in priceKeys) {
-                val candidate = value.opt(key)
-                if (candidate is Number) return candidate.toString()
-                if (candidate is String && candidate.toDoubleOrNull() != null) return candidate
-            }
-            val keys = value.keys()
-            while (keys.hasNext()) {
-                val found = findNumericPrice(value.opt(keys.next()))
-                if (found != null) return found
+private fun readPrices(node: Any?, out: MutableMap<String, Double>) {
+    if (node is JSONArray) {
+        for (i in 0 until node.length()) readPrices(node.opt(i), out)
+    } else if (node is JSONObject) {
+        val symbol = listOf("symbol", "market", "pair", "ticker_id", "name")
+            .firstNotNullOfOrNull { node.optString(it).takeIf { s -> s.isNotBlank() && s != "null" } }
+            ?.uppercase()?.replace("-", "_")?.replace("/", "_")
+        val keys = listOf("last", "last_price", "lastPrice", "price", "close")
+        val p = keys.firstNotNullOfOrNull { k ->
+            when (val v = node.opt(k)) {
+                is Number -> v.toDouble()
+                is String -> v.replace(",", "").toDoubleOrNull()
+                else -> null
             }
         }
-        is JSONArray -> {
-            for (index in 0 until value.length()) {
-                val found = findNumericPrice(value.opt(index))
-                if (found != null) return found
+        if (symbol != null && p != null && p > 0) {
+            val coin = coins.firstOrNull { symbol.contains(it.symbol.substringBefore("_")) && (symbol.contains("IRT") || symbol.contains("IRR")) }
+            if (coin != null) out[coin.symbol] = p
+        }
+        val iterator = node.keys()
+        while (iterator.hasNext()) {
+            val k = iterator.next()
+            val v = node.opt(k)
+            if (v is JSONObject || v is JSONArray) readPrices(v, out)
+            else {
+                val normalized = k.uppercase().replace("-", "_").replace("/", "_")
+                if (coins.any { it.symbol == normalized }) {
+                    val value = when (v) {
+                        is Number -> v.toDouble()
+                        is String -> v.toDoubleOrNull()
+                        else -> null
+                    }
+                    if (value != null && value > 0) out[normalized] = value
+                }
             }
         }
     }
-    return null
 }
 
-private fun findPairPrice(value: Any?, base: String, quote: String): String? {
-    when (value) {
-        is JSONObject -> {
-            val text = value.toString()
-            val hasBase = text.contains(base, ignoreCase = true)
-            val hasQuote = text.contains(quote, ignoreCase = true)
-            val hasPairId = value.has("id") || value.has("pair_id") || value.has("pairId")
-            if (hasBase && hasQuote && hasPairId) {
-                val price = findNumericPrice(value)
-                if (price != null) return price
-            }
-            val keys = value.keys()
-            while (keys.hasNext()) {
-                val found = findPairPrice(value.opt(keys.next()), base, quote)
-                if (found != null) return found
-            }
+private suspend fun getPrices(): Map<String, Double> = withContext(Dispatchers.IO) {
+    var c: HttpURLConnection? = null
+    try {
+        c = (URL("https://api.bitpin.org/api/v1/mkt/tickers/").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
+            setRequestProperty("Accept", "application/json")
         }
-        is JSONArray -> {
-            for (index in 0 until value.length()) {
-                val found = findPairPrice(value.opt(index), base, quote)
-                if (found != null) return found
-            }
-        }
-    }
-    return null
-}
-
-private fun extractMarketPrices(body: String): String {
-    val trimmed = body.trimStart()
-    val root: Any = when {
-        trimmed.startsWith("{") -> JSONObject(body)
-        trimmed.startsWith("[") -> JSONArray(body)
-        else -> return "پاسخ بازار قالب JSON شناخته‌شده ندارد."
-    }
-
-    val lines = mutableListOf<String>()
-    for (base in listOf("BTC", "ETH", "SOL")) {
-        val quote = listOf("IRT", "IRR").firstOrNull { findPairPrice(root, base, it) != null }
-        if (quote != null) {
-            val price = findPairPrice(root, base, quote)
-            if (price != null) lines.add("$base/$quote: $price")
-        }
-    }
-    return if (lines.isNotEmpty()) {
-        lines.joinToString("\n")
-    } else {
-        "بازار: پاسخ عمومی دریافت شد، اما قیمت BTC/ETH/SOL از ساختار فعلی قابل استخراج نبود. نمونه پاسخ: " +
-            body.take(350).replace("\\s+".toRegex(), " ")
-    }
+        if (c.responseCode !in 200..299) return@withContext emptyMap()
+        val body = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val root: Any = if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
+        val result = mutableMapOf<String, Double>()
+        readPrices(root, result)
+        result
+    } catch (_: Exception) { emptyMap() } finally { c?.disconnect() }
 }
 
 @Composable
-fun BlueTraderApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var apiKey by remember { mutableStateOf("") }
-    var secretKey by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("کلیدهای API را وارد و ذخیره کنید؛ سپس احراز هویت را آزمایش کنید.") }
-    var connectionStatus by remember { mutableStateOf("بررسی نشده") }
-    var keysSaved by remember { mutableStateOf(false) }
-    var isChecking by remember { mutableStateOf(false) }
-    var diagnosticReport by remember { mutableStateOf("هنوز گزارشی ثبت نشده است.") }
-    var marketPrice by remember { mutableStateOf("در حال دریافت قیمت عمومی...") }
-    var marketStatus by remember { mutableStateOf("اتصال مستقل از API Key") }
-
-    fun securePrefs() = run {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            "blue_trader_secure",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
-    LaunchedEffect("public_market_feed") {
-        while (true) {
-            val result = withContext(Dispatchers.IO) {
-                var connection: HttpURLConnection? = null
-                try {
-                    val url = URL("https://publicapi.ramzinex.com/exchange/api/v1.0/exchange/pairs")
-                    connection = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 15000
-                        readTimeout = 15000
-                        setRequestProperty("Accept", "application/json")
-                    }
-                    val code = connection.responseCode
-                    if (code !in 200..299) {
-                        "خطای HTTP $code در خوراک عمومی"
-                    } else {
-                        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        extractMarketPrices(body)
-                    }
-                } catch (e: Exception) {
-                    "دریافت ناموفق: ${e.javaClass.simpleName}"
-                } finally {
-                    connection?.disconnect()
-                }
-            }
-            marketPrice = result
-            marketStatus = if (result.startsWith("خطا") || result.startsWith("دریافت") || result.startsWith("بازار")) {
-                "خوراک عمومی در دسترس نیست"
-            } else {
-                "آخرین داده از بازار عمومی رمزینکس"
-            }
-            delay(15000)
-        }
-    }
-
+private fun BlueTraderApp() {
+    var prices by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var selected by remember { mutableStateOf("BTC_IRT") }
+    var cash by remember { mutableDoubleStateOf(20_000_000.0) }
+    var holdings by remember { mutableStateOf(mapOf<String, Double>()) }
+    var history by remember { mutableStateOf(listOf<Trade>()) }
+    var amount by remember { mutableStateOf("100000") }
+    var status by remember { mutableStateOf("در حال دریافت قیمت از بیت‌پین…") }
+    val price = prices[selected] ?: 0.0
+    val assets = holdings.entries.sumOf { it.value * (prices[it.key] ?: 0.0) }
+    val total = cash + assets
     LaunchedEffect(Unit) {
-        try {
-            val prefs = securePrefs()
-            keysSaved = !prefs.getString("api_key", "").isNullOrBlank() &&
-                !prefs.getString("secret_key", "").isNullOrBlank()
-            if (keysSaved) {
-                apiKey = prefs.getString("api_key", "") ?: ""
-                secretKey = prefs.getString("secret_key", "") ?: ""
-                message = "کلیدهای قبلی به‌صورت رمزگذاری‌شده روی گوشی پیدا شدند."
-            }
-        } catch (_: Exception) {
-            message = "خواندن کلیدهای ذخیره‌شده ممکن نشد؛ کلیدها را دوباره وارد کنید."
+        while (true) {
+            val p = getPrices()
+            if (p.isNotEmpty()) { prices = p; status = "قیمت بازار دریافت شد؛ بروزرسانی هر ۲۰ ثانیه" }
+            else status = "قیمت دریافت نشد؛ اتصال اینترنت یا ساختار پاسخ بازار را بررسی کنید."
+            delay(20_000)
         }
     }
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium)
-        Text("نسخه ۲.۴ — بازار عمومی مستقل و بررسی اتصال حساب")
-        Text("حالت ایمن: فقط احراز هویت و خواندن اطلاعات؛ ثبت سفارش و برداشت غیرفعال است.")
-
-        OutlinedTextField(
-            value = apiKey,
-            onValueChange = { apiKey = it },
-            label = { Text("API Key") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
-        )
-        OutlinedTextField(
-            value = secretKey,
-            onValueChange = { secretKey = it },
-            label = { Text("Secret Key") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
-        )
-
-        Button(
-            enabled = !isChecking,
-            onClick = {
-                if (apiKey.isBlank() || secretKey.isBlank()) {
-                    message = "هر دو کادر API Key و Secret را تکمیل کنید."
-                } else {
-                    try {
-                        val prefs = securePrefs()
-                        val saved = prefs.edit()
-                            .putString("api_key", apiKey.trim())
-                            .putString("secret_key", secretKey.trim())
-                            .commit()
-                        keysSaved = saved &&
-                            prefs.getString("api_key", null) == apiKey.trim() &&
-                            prefs.getString("secret_key", null) == secretKey.trim()
-                        message = if (keysSaved) {
-                            "ذخیره امن موفق بود. کلیدها فقط روی همین گوشی رمزگذاری می‌شوند."
-                        } else {
-                            "ذخیره‌سازی تأیید نشد؛ دوباره تلاش کنید."
-                        }
-                    } catch (_: Exception) {
-                        keysSaved = false
-                        message = "ذخیره امن ناموفق بود. کلیدها را دوباره وارد کنید."
-                    }
+    fun makeTrade(side: String) {
+        val value = amount.toDoubleOrNull()
+        if (value == null || value <= 0) { status = "مبلغ معتبر وارد کنید."; return }
+        if (price <= 0) { status = "قیمت ارز هنوز دریافت نشده است."; return }
+        val quantity = value / price
+        val old = holdings[selected] ?: 0.0
+        if (side == "خرید") {
+            if (value > cash) { status = "موجودی دمو کافی نیست."; return }
+            cash -= value
+            holdings = holdings + (selected to old + quantity)
+        } else {
+            if (quantity > old) { status = "دارایی دمو برای فروش کافی نیست."; return }
+            cash += value
+            holdings = holdings + (selected to max(0.0, old - quantity))
+        }
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale("fa")).format(java.util.Date())
+        history = listOf(Trade(side, selected, value, price, time)) + history
+        status = "معامله $side دمو ثبت شد؛ هیچ سفارش واقعی ارسال نشد."
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("بلو تریدر", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("نسخه ۳.۸  •  بیت‌پین  •  معاملات آزمایشی")
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("موجودی دمو", style = MaterialTheme.typography.titleMedium)
+                Text(money(cash) + " تومان", style = MaterialTheme.typography.headlineSmall)
+                Text("ارزش دارایی‌ها: " + money(assets) + " تومان")
+                Text("ارزش کل: " + money(total) + " تومان")
+                Text("سود/زیان نسبت به سرمایه اولیه: " + money(total - 20_000_000.0) + " تومان")
+            }
+        }
+        Text("قیمت‌های بازار", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        coins.forEach { coin ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(coin.title + " (" + coin.symbol.substringBefore("_") + ")")
+                    Text(prices[coin.symbol]?.let { money(it) + " تومان" } ?: "در انتظار قیمت")
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("ذخیره امن کلیدها") }
-
-        Text(if (keysSaved) "وضعیت کلیدها: ذخیره‌شده روی گوشی" else "وضعیت کلیدها: ذخیره نشده")
-        Text(message, style = MaterialTheme.typography.bodyMedium)
-
-        Button(
-            enabled = diagnosticReport != "هنوز گزارشی ثبت نشده است.",
-            onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("گزارش فنی بلو تریدر", diagnosticReport))
-                Toast.makeText(context, "گزارش فنی کپی شد؛ کلیدها و رمزها در آن نیستند.", Toast.LENGTH_LONG).show()
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("کپی گزارش فنی برای ارسال") }
-
-        Button(
-            enabled = !isChecking && keysSaved,
-            onClick = {
-                isChecking = true
-                connectionStatus = "در حال احراز هویت..."
-                message = "درخواست امن getToken به میزبان خصوصی رمزینکس ارسال می‌شود. کلیدها در پیام خطا نمایش داده نمی‌شوند."
-                val key = apiKey.trim()
-                val secret = secretKey.trim()
-                Thread {
-                    var status = "ناموفق"
-                    var detail = "احراز هویت انجام نشد."
-                    var report = ""
-                    var conn: HttpURLConnection? = null
-                    try {
-                        val url = URL("https://ramzinex.com/exchange/api/v1.0/exchange/auth/api_key/getToken")
-                        conn = (url.openConnection() as HttpURLConnection).apply {
-                            requestMethod = "POST"
-                            connectTimeout = 20000
-                            readTimeout = 20000
-                            doOutput = true
-                            setRequestProperty("Accept", "application/json")
-                            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                        }
-                        val body = JSONObject()
-                            .put("api_key", key)
-                            .put("secret", secret)
-                            .toString()
-                        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                        val code = conn.responseCode
-                        val contentType = conn.contentType ?: "نامشخص"
-                        // Capture response-side diagnostics only; never log credentials or request body.
-                        fun header(vararg names: String): String {
-                            for (name in names) {
-                                val value = conn.getHeaderField(name)
-                                if (!value.isNullOrBlank()) return value.take(180)
-                            }
-                            return "ندارد"
-                        }
-                        val requestId = header("X-Request-ID", "X-Request-Id", "Request-Id", "X-Correlation-ID", "X-Trace-ID")
-                        val serverHeader = header("Server")
-                        val viaHeader = header("Via")
-                        val edgeHeader = header("X-Sotoon", "X-Cache", "CF-Ray", "X-CDN")
-                        val responseText = try {
-                            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                        } catch (_: Exception) {
-                            ""
-                        }
-
-                        if (code in 200..299) {
-                            val json = try { JSONObject(responseText) } catch (_: Exception) { JSONObject() }
-                            val data = json.optJSONObject("data")
-                            val token = data?.optString("token")?.takeIf { !it.isNullOrBlank() && it != "null" }
-                                ?: json.optString("token").takeIf { it.isNotBlank() && it != "null" }
-                            if (!token.isNullOrBlank()) {
-                                securePrefs().edit().putString("auth_token", token).apply()
-                                status = "احراز هویت موفق"
-                                detail = "رمزینکس توکن ورود را تأیید کرد. توکن به‌صورت رمزگذاری‌شده روی گوشی نگهداری می‌شود؛ هیچ سفارشی ثبت نشده است."
-                            } else {
-                                detail = "پاسخ HTTP $code دریافت شد، اما توکن در قالب مورد انتظار نبود (نوع پاسخ: $contentType)."
-                            }
-                        } else {
-                            val looksLikeCdn = responseText.contains("SotoonCDN", ignoreCase = true) ||
-                                responseText.contains("<html", ignoreCase = true) ||
-                                contentType.contains("text/html", ignoreCase = true)
-                            detail = when {
-                                code == 403 && looksLikeCdn -> {
-                                    val safeExcerpt = responseText
-                                        .replace(Regex("<[^>]*>"), " ")
-                                        .replace(Regex("\\s+"), " ")
-                                        .let { text -> if (key.isNotBlank()) text.replace(key, "[API_KEY]") else text }
-                                        .let { text -> if (secret.isNotBlank()) text.replace(secret, "[SECRET]") else text }
-                                        .take(350)
-                                    "HTTP 403 از لایه وب/CDN دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt. این خطا به‌تنهایی اشتباه بودن API Key را ثابت نمی‌کند."
-                                }
-                                code == 403 -> {
-                                    val safeExcerpt = responseText
-                                        .replace(Regex("<[^>]*>"), " ")
-                                        .replace(Regex("\\s+"), " ")
-                                        .let { text -> if (key.isNotBlank()) text.replace(key, "[API_KEY]") else text }
-                                        .let { text -> if (secret.isNotBlank()) text.replace(secret, "[SECRET]") else text }
-                                        .take(500)
-                                    "HTTP 403 دریافت شد. نوع پاسخ: $contentType؛ Server: $serverHeader؛ Request-ID: $requestId؛ Via: $viaHeader؛ Edge: $edgeHeader؛ متن پاسخ: $safeExcerpt"
-                                }
-                                code == 401 || code == 400 -> {
-                                    val safeExcerpt = responseText
-                                        .replace(Regex("<[^>]*>"), " ")
-                                        .replace(Regex("\\s+"), " ")
-                                        .let { text -> if (key.isNotBlank()) text.replace(key, "[API_KEY]") else text }
-                                        .let { text -> if (secret.isNotBlank()) text.replace(secret, "[SECRET]") else text }
-                                        .take(500)
-                                    "رمزینکس HTTP $code برگرداند. جزئیات پاسخ: $safeExcerpt"
-                                }
-                                else ->
-                                    "رمزینکس HTTP $code برگرداند (نوع پاسخ: $contentType)."
-                            }
-                        }
-                    } catch (e: Exception) {
-                        detail = "ارتباط با میزبان خصوصی رمزینکس برقرار نشد: ${e.javaClass.simpleName}. کلیدها ارسال یا نمایش داده نمی‌شوند."
-                    } finally {
-                        conn?.disconnect()
-                    }
-                    report = """
-بلو تریدر ۲.۴ - گزارش تشخیصی
-زمان ثبت گزارش (میلی‌ثانیه): ${System.currentTimeMillis()}
-میزبان: ramzinex.com
-مسیر: /exchange/api/v1.0/exchange/auth/api_key/getToken
-نتیجه: ${status}
-جزئیات: ${detail}
-""".trimIndent()
-                    // Report contains response diagnostics only; never API credentials or tokens.
-                    mainHandler.post {
-                        connectionStatus = status
-                        message = detail
-                        diagnosticReport = report
-                        isChecking = false
-                    }
-                }.start()
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (isChecking) "در حال بررسی..." else "آزمایش احراز هویت رمزینکس") }
-
+            }
+        }
+        Text("معامله آزمایشی", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        coins.forEach { coin ->
+            Row {
+                RadioButton(selected == coin.symbol, onClick = { selected = coin.symbol })
+                Text(coin.title, Modifier.padding(top = 12.dp))
+            }
+        }
+        OutlinedTextField(value = amount, onValueChange = { amount = it.filter(Char::isDigit) },
+            label = { Text("مبلغ معامله به تومان") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text("قیمت انتخاب‌شده: " + if (price > 0) money(price) + " تومان" else "ناموجود")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { makeTrade("خرید") }, modifier = Modifier.weight(1f)) { Text("خرید دمو") }
+            OutlinedButton(onClick = { makeTrade("فروش") }, modifier = Modifier.weight(1f)) { Text("فروش دمو") }
+        }
+        Text(status)
+        Text("سوابق معاملات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        if (history.isEmpty()) Text("هنوز معامله‌ای ثبت نشده است.")
+        history.take(25).forEach {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(it.side + " " + it.symbol.substringBefore("_") + " • " + it.time)
+                    Text("مبلغ: " + money(it.amount) + " تومان")
+                    Text("قیمت اجرا: " + money(it.price))
+                }
+            }
+        }
         HorizontalDivider()
-        Text("وضعیت احراز هویت: $connectionStatus")
-        Text("قیمت‌های لحظه‌ای بازار:\n$marketPrice", style = MaterialTheme.typography.titleMedium)
-        Text(marketStatus, style = MaterialTheme.typography.bodySmall)
-        Text("دریافت قیمت عمومی بدون API Key و مستقل از احراز هویت انجام می‌شود.")
-        Text("معامله واقعی: غیرفعال")
-        Text("برداشت: غیرفعال")
-        Text("نکته امنیتی: کلیدها و توکن در پیام‌های خطا یا صفحه نمایش داده نمی‌شوند.")
+        Text("ایمن: این نسخه فقط معاملات فرضی را در حافظه برنامه ثبت می‌کند. اتصال حساب، سفارش واقعی و برداشت وجه وجود ندارد.")
+        Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }
