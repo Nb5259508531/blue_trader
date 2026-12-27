@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -68,7 +69,8 @@ fun BalochTraderApp() {
     var priceStatus by remember { mutableStateOf("در حال دریافت قیمت‌ها...") }
     var lastPriceUpdate by remember { mutableStateOf("") }
     var selectedCoin by remember { mutableStateOf("BTC") }
-    val preferences = remember { getSharedPreferences("baloch_trader", MODE_PRIVATE) }
+    val appContext = LocalContext.current
+    val preferences = remember { appContext.getSharedPreferences("baloch_trader", android.content.Context.MODE_PRIVATE) }
     var transactions by remember { mutableStateOf(loadTransactions(preferences)) }
 
     LaunchedEffect(Unit) {
