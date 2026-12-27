@@ -85,6 +85,7 @@ fun BalochTraderApp() {
                         Text(if (page == "خانه") "موجودی آزمایشی" else "موجودی کیف پول", style = MaterialTheme.typography.titleMedium)
                         Text(toman(balance), style = MaterialTheme.typography.headlineMedium)
                         Text("این موجودی ساختگی و مخصوص تمرین است.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             if (page == "خانه" || page == "تحلیل بازار") {
