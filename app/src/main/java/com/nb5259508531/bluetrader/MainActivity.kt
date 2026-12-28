@@ -155,19 +155,19 @@ private fun BlueTraderApp() {
                         val entry = botEntryPrices[selected] ?: 0.0
                         val peak = max(botPeakPrices[selected] ?: botCoin.price, botCoin.price)
                         botPeakPrices[selected] = peak
-                        if (samples.size >= 20 && now - lastBotActionAt >= 60000L) {
-                            val fastAvg = samples.takeLast(5).average()
-                            val slowAvg = samples.takeLast(20).average()
-                            val gains = samples.takeLast(15).zipWithNext().mapNotNull { (a, b) ->
+                        if (samples.size >= 12 && now - lastBotActionAt >= 45000L) {
+                            val fastAvg = samples.takeLast(4).average()
+                            val slowAvg = samples.takeLast(12).average()
+                            val gains = samples.takeLast(12).zipWithNext().mapNotNull { (a, b) ->
                                 if (a > 0.0) (b - a) / a * 100.0 else null
                             }
                             val avgGain = gains.filter { it > 0 }.sum()
                             val avgLoss = -gains.filter { it < 0 }.sum()
                             val rsi = if (avgLoss == 0.0) 100.0 else 100.0 - (100.0 / (1.0 + avgGain / avgLoss))
-                            val buySignal = owned <= 0.0 && fastAvg > slowAvg && botCoin.price > fastAvg && rsi in 50.0..68.0
+                            val buySignal = owned <= 0.0 && fastAvg > slowAvg && botCoin.price > fastAvg && rsi in 45.0..75.0
                             val changeFromEntry = if (entry > 0.0) (botCoin.price - entry) / entry * 100.0 else 0.0
                             val drawdownFromPeak = if (peak > 0.0) (botCoin.price - peak) / peak * 100.0 else 0.0
-                            val sellSignal = owned > 0.0 && (changeFromEntry >= 2.0 || changeFromEntry <= -1.0 || drawdownFromPeak <= -1.0)
+                            val sellSignal = owned > 0.0 && (changeFromEntry >= 1.5 || changeFromEntry <= -0.8 || drawdownFromPeak <= -0.8)
                             if (buySignal && cash >= 100000.0) {
                                 val buyAmount = min(cash * 0.05, 1000000.0)
                                 val qty = buyAmount / botCoin.price
@@ -190,16 +190,16 @@ private fun BlueTraderApp() {
                                 trades.add(0, DemoTrade("فروش خودکار دمو", selected, proceeds, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
                                 botLastAction = "فروش خودکار $selected؛ بازده ${fmt.format(changeFromEntry)}٪"
                                 botStatus = when {
-                                    changeFromEntry >= 2.0 -> "حد سود ۲٪ فعال شد"
-                                    changeFromEntry <= -1.0 -> "حد ضرر ۱٪ فعال شد"
+                                    changeFromEntry >= 1.5 -> "حد سود ۱٫۵٪ فعال شد"
+                                    changeFromEntry <= -0.8 -> "حد ضرر ۰٫۸٪ فعال شد"
                                     else -> "حد ضرر متحرک ۱٪ از سقف فعال شد"
                                 }
                                 lastBotActionAt = now
                             } else {
-                                botStatus = if (owned > 0.0) "دارایی باز است؛ بازده ${fmt.format(changeFromEntry)}٪ | حد سود ۲٪ | حد ضرر ۱٪" else "در انتظار سیگنال هم‌زمان روند صعودی و RSI مناسب"
+                                botStatus = if (owned > 0.0) "دارایی باز است؛ بازده ${fmt.format(changeFromEntry)}٪ | حد سود ۱٫۵٪ | حد ضرر ۰٫۸٪" else "در انتظار سیگنال هم‌زمان روند صعودی و RSI مناسب"
                             }
                         } else {
-                            botStatus = if (samples.size < 20) "در حال جمع‌آوری حداقل ۲۰ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
+                            botStatus = if (samples.size < 12) "در حال جمع‌آوری حداقل ۲۰ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
                     } else if (!botOn) {
                         botStatus = "ربات خاموش است"
@@ -401,7 +401,7 @@ private fun BlueTraderApp() {
                     }
                     Text("وضعیت: $botStatus", color = if (botOn) Mint else Muted, fontWeight = FontWeight.Bold)
                     Text("آخرین عملکرد: $botLastAction", color = Color.White, fontSize = 12.sp)
-                    Text("روش دمو: تحلیل ۲۰ نمونه قیمت، میانگین ۵/۲۰ دوره و RSI؛ ورود با تأیید روند؛ حد سود ۲٪، حد ضرر ۱٪ و حد ضرر متحرک ۱٪ از سقف؛ هر معامله حداکثر ۵٪ نقد تا سقف ۱ میلیون تومان.", color = Muted, fontSize = 11.sp)
+                    Text("روش دمو: تحلیل ۱۲ نمونه قیمت، میانگین ۴/۱۲ دوره و RSI؛ ورود با تأیید روند و RSI بین ۴۵ تا ۷۵؛ حد سود ۱٫۵٪، حد ضرر ۰٫۸٪ و حد ضرر متحرک ۰٫۸٪ از سقف؛ هر معامله حداکثر ۵٪ نقد تا سقف ۱ میلیون تومان.", color = Muted, fontSize = 11.sp)
                 } }
             }
             if (tab == 0 || tab == 1 || tab == 3) {
