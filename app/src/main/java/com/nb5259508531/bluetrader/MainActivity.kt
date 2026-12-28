@@ -248,8 +248,8 @@ private fun BlueTraderApp() {
         Box(Modifier.fillMaxSize().background(Navy.copy(alpha = 0.82f)))
         Scaffold(containerColor = Color.Transparent, bottomBar = {
         NavigationBar(containerColor = Panel) {
-            listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات").forEachIndexed { index, label ->
-                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "▣", "↔", "⚙")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
+            listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات", "گزارشات").forEachIndexed { index, label ->
+                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
             }
         }
     }) { padding ->
@@ -325,6 +325,34 @@ private fun BlueTraderApp() {
                         Text(trade.time, color = Muted, fontSize = 11.sp)
                     }
                 }
+            }
+            if (tab == 5) {
+                item { CardBox {
+                    Text("گزارش عملکرد معاملات", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Text("تعداد کل معاملات: ${trades.size}", color = Color.White)
+                    Text("ارزش کل حساب دمو: ${fmt.format(total)} تومان", color = Color.White)
+                    Text("سود/زیان کل حساب نسبت به شروع: ${fmt.format(pnl)} تومان", color = if (pnl >= 0) Mint else Color(0xFFFF7777), fontWeight = FontWeight.Bold)
+                    Text("موجودی نقد: ${fmt.format(cash)} تومان", color = Mint)
+                    Text("ارزش دارایی‌ها: ${fmt.format(currentValue)} تومان", color = Color.White)
+                } }
+                item { Text("ریز گزارش خرید و فروش", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                if (trades.isEmpty()) {
+                    item { Text("هنوز گزارشی ثبت نشده است. پس از خرید یا فروش دمو، جزئیات اینجا نمایش داده می‌شود.", color = Muted) }
+                } else {
+                    items(trades) { trade ->
+                        CardBox {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(trade.side, color = if (trade.side.startsWith("خرید")) Mint else Gold, fontWeight = FontWeight.Bold)
+                                Text(trade.symbol, color = Color.White)
+                            }
+                            Text("مبلغ معامله: ${fmt.format(trade.amount)} تومان", color = Color.White)
+                            Text("قیمت هر واحد: ${fmt.format(trade.price)} تومان", color = Muted, fontSize = 12.sp)
+                            Text("مقدار ارز: ${fmt.format(if (trade.price > 0) trade.amount / trade.price else 0.0)} ${trade.symbol.substringBefore("/")}", color = Mint)
+                            Text("زمان ثبت: ${trade.time}", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                item { Text("توجه: سود/زیان کل بر اساس ارزش فعلی کیف پول دمو و موجودی اولیه ۲۰ میلیون تومان محاسبه می‌شود.", color = Gold, fontSize = 11.sp) }
             }
             if (tab == 2) {
                 item { CardBox {
