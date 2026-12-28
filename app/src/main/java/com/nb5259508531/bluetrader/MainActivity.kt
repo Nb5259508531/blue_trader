@@ -113,6 +113,9 @@ private fun BlueTraderApp() {
     val historyPrices = remember { mutableStateMapOf<String, SnapshotStateList<Double>>() }
     var tab by remember { mutableIntStateOf(0) }
     var botOn by remember { mutableStateOf(false) }
+    var botStatus by remember { mutableStateOf("ربات خاموش است") }
+    var botLastAction by remember { mutableStateOf("هنوز اقدامی انجام نشده است") }
+    var lastBotActionAt by remember { mutableLongStateOf(0L) }
     var lastUpdate by remember { mutableStateOf("—") }
     val currentCoin = coins.firstOrNull { it.symbol == selected }
     val amount = amountText.toDoubleOrNull() ?: 0.0
@@ -121,7 +124,7 @@ private fun BlueTraderApp() {
     val invested = costBasis.values.sum()
     val pnl = currentValue - invested
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(botOn, selected) {
         while (true) {
             try {
                 val fresh = loadBitpinPrices()
@@ -134,6 +137,44 @@ private fun BlueTraderApp() {
                     }
                     marketStatus = "قیمت‌های عمومی بیت‌پین دریافت شد"
                     lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                    val botCoin = fresh.firstOrNull { it.symbol == selected }
+                    if (botOn && botCoin != null) {
+                        val samples = historyPrices[selected]
+                        val previous = if (samples != null && samples.size >= 2) samples[samples.lastIndex - 1] else 0.0
+                        val now = System.currentTimeMillis()
+                        val change = if (previous > 0.0) (botCoin.price - previous) / previous * 100.0 else 0.0
+                        if (now - lastBotActionAt >= 60000L && previous > 0.0) {
+                            val owned = holdings[selected] ?: 0.0
+                            if (owned <= 0.0 && change >= 0.20 && cash >= 100000.0) {
+                                val buyAmount = cash * 0.05
+                                val qty = buyAmount / botCoin.price
+                                cash -= buyAmount
+                                holdings[selected] = qty
+                                costBasis[selected] = (costBasis[selected] ?: 0.0) + buyAmount
+                                trades.add(0, DemoTrade("خرید خودکار دمو", selected, buyAmount, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
+                                botLastAction = "خرید خودکار ${fmt.format(buyAmount)} تومان از $selected"
+                                botStatus = "سیگنال مثبت؛ خرید دمو انجام شد"
+                                lastBotActionAt = now
+                            } else if (owned > 0.0 && change <= -0.20) {
+                                val proceeds = owned * botCoin.price
+                                cash += proceeds
+                                holdings[selected] = 0.0
+                                costBasis[selected] = 0.0
+                                trades.add(0, DemoTrade("فروش خودکار دمو", selected, proceeds, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
+                                botLastAction = "فروش خودکار $selected به ارزش ${fmt.format(proceeds)} تومان"
+                                botStatus = "سیگنال منفی؛ فروش دمو انجام شد"
+                                lastBotActionAt = now
+                            } else {
+                                botStatus = "ربات فعال است؛ در انتظار سیگنال مناسب"
+                            }
+                        } else if (now - lastBotActionAt < 60000L) {
+                            botStatus = "ربات فعال است؛ زمان انتظار پس از معامله"
+                        } else {
+                            botStatus = "ربات فعال است؛ در حال جمع‌آوری داده قیمت"
+                        }
+                    } else if (!botOn) {
+                        botStatus = "ربات خاموش است"
+                    }
                 } else marketStatus = "پاسخ دریافت شد؛ نمادهای موردنظر در خروجی نبودند."
             } catch (e: Exception) {
                 marketStatus = "خطای دریافت قیمت: ${e.message ?: "شبکه"}"
@@ -177,7 +218,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۳.۲ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۳.۳ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
                     }
                     Text("₿", color = Gold, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 }
@@ -243,12 +284,14 @@ private fun BlueTraderApp() {
             if (tab == 3) {
                 item { CardBox {
                     Text("ربات معامله‌گر آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
-                    Text("ربات فقط در محیط شبیه‌سازی فعال می‌شود و هیچ سفارشی به بیت‌پین نمی‌فرستد.", color = Muted)
+                    Text("ربات فقط در حساب آزمایشی کار می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(if (botOn) "ربات دمو روشن است" else "ربات دمو خاموش است", color = Color.White)
                         Switch(checked = botOn, onCheckedChange = { botOn = it })
                     }
-                    Text("نسخه فعلی: کنترل دستی معاملات دمو؛ اجرای خودکار استراتژی تا آزمون جداگانه غیرفعال می‌ماند.", color = Muted, fontSize = 11.sp)
+                    Text("وضعیت: $botStatus", color = if (botOn) Mint else Muted, fontWeight = FontWeight.Bold)
+                    Text("آخرین عملکرد: $botLastAction", color = Color.White, fontSize = 12.sp)
+                    Text("روش آزمایشی: خرید با رشد حداقل ۰٫۲۰٪ و فروش با افت حداقل ۰٫۲۰٪ نسبت به بررسی قبلی؛ هر معامله حداکثر ۵٪ موجودی نقد و با فاصله حداقل ۶۰ ثانیه.", color = Muted, fontSize = 11.sp)
                 } }
             }
             if (tab == 0) {
