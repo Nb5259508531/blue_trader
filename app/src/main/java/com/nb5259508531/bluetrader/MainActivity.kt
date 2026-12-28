@@ -110,6 +110,8 @@ private fun BlueTraderApp() {
     var selected by remember { mutableStateOf("BTC/IRT") }
     var cash by remember { mutableDoubleStateOf(20_000_000.0) }
     var amountText by remember { mutableStateOf("1000000") }
+    var walletAmountText by remember { mutableStateOf("500000") }
+    var walletMessage by remember { mutableStateOf("واریز و برداشت فقط در کیف پول آزمایشی ثبت می‌شود.") }
     val holdings = remember { mutableStateMapOf<String, Double>() }
     val costBasis = remember { mutableStateMapOf<String, Double>() }
     val botEntryPrices = remember { mutableStateMapOf<String, Double>() }
@@ -199,7 +201,6 @@ private fun BlueTraderApp() {
                         } else {
                             botStatus = if (samples.size < 20) "در حال جمع‌آوری حداقل ۲۰ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
-                    }
                     } else if (!botOn) {
                         botStatus = "ربات خاموش است"
                     }
@@ -247,8 +248,8 @@ private fun BlueTraderApp() {
         Box(Modifier.fillMaxSize().background(Navy.copy(alpha = 0.82f)))
         Scaffold(containerColor = Color.Transparent, bottomBar = {
         NavigationBar(containerColor = Panel) {
-            listOf("خانه", "بازار", "معاملات", "ربات").forEachIndexed { index, label ->
-                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "↔", "⚙")[index], fontSize = 18.sp) }, label = { Text(label) })
+            listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات").forEachIndexed { index, label ->
+                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "▣", "↔", "⚙")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
             }
         }
     }) { padding ->
@@ -295,7 +296,7 @@ private fun BlueTraderApp() {
                     }
                 }
             }
-            if (tab == 0 || tab == 2) {
+            if (tab == 0 || tab == 3) {
                 item { CardBox {
                     Text("معامله آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("بازار انتخابی: $selected", color = Color.White)
@@ -325,7 +326,44 @@ private fun BlueTraderApp() {
                     }
                 }
             }
-            if (tab == 3) {
+            if (tab == 2) {
+                item { CardBox {
+                    Text("کیف پول بلوچ تریدر", color = Gold, fontWeight = FontWeight.Bold)
+                    Text("موجودی نقد: ${fmt.format(cash)} تومان", color = Mint, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("ارزش ارزها: ${fmt.format(currentValue)} تومان", color = Color.White)
+                    Text("ارزش کل کیف پول: ${fmt.format(total)} تومان", color = Color.White, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = walletAmountText, onValueChange = { walletAmountText = it.filter(Char::isDigit) }, label = { Text("مبلغ واریز یا برداشت (تومان)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    val walletAmount = walletAmountText.toDoubleOrNull() ?: 0.0
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            if (walletAmount > 0.0) {
+                                cash += walletAmount
+                                walletMessage = "واریز آزمایشی ${fmt.format(walletAmount)} تومان ثبت شد."
+                            }
+                        }, enabled = walletAmount > 0.0, modifier = Modifier.weight(1f)) { Text("واریز دمو") }
+                        OutlinedButton(onClick = {
+                            if (walletAmount > 0.0 && walletAmount <= cash) {
+                                cash -= walletAmount
+                                walletMessage = "برداشت آزمایشی ${fmt.format(walletAmount)} تومان ثبت شد."
+                            } else walletMessage = "موجودی نقدی برای این برداشت کافی نیست."
+                        }, enabled = walletAmount > 0.0 && walletAmount <= cash, modifier = Modifier.weight(1f)) { Text("برداشت دمو") }
+                    }
+                    Text(walletMessage, color = Gold, fontSize = 12.sp)
+                    Text("این عملیات فقط موجودی مجازی را تغییر می‌دهد؛ هیچ پولی به حساب بانکی یا صرافی منتقل نمی‌شود.", color = Muted, fontSize = 11.sp)
+                } }
+                item { Text("دارایی‌های کیف پول", color = Color.White, fontWeight = FontWeight.Bold) }
+                items(coins) { coin ->
+                    val qty = holdings[coin.symbol] ?: 0.0
+                    CardBox {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(coin.title, color = Color.White)
+                            Text("${fmt.format(qty)} ${coin.symbol.substringBefore("/")}", color = Mint)
+                        }
+                        Text("ارزش تقریبی: ${fmt.format(qty * coin.price)} تومان", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (tab == 4) {
                 item { CardBox {
                     Text("ربات معامله‌گر آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("ربات فقط در حساب آزمایشی کار می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
@@ -338,7 +376,7 @@ private fun BlueTraderApp() {
                     Text("روش دمو: تحلیل ۲۰ نمونه قیمت، میانگین ۵/۲۰ دوره و RSI؛ ورود با تأیید روند؛ حد سود ۲٪، حد ضرر ۱٪ و حد ضرر متحرک ۱٪ از سقف؛ هر معامله حداکثر ۵٪ نقد تا سقف ۱ میلیون تومان.", color = Muted, fontSize = 11.sp)
                 } }
             }
-            if (tab == 0 || tab == 2) {
+            if (tab == 0 || tab == 1 || tab == 3) {
                 item { CardBox {
                     Text("نمودار قیمت ارز انتخابی: $selected", color = Color.White, fontWeight = FontWeight.Bold)
                     Text("قیمت فعلی: ${currentCoin?.let { fmt.format(it.price) } ?: "در انتظار قیمت"} تومان", color = Mint)
