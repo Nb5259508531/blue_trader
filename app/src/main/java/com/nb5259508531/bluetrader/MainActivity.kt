@@ -163,7 +163,7 @@ private fun BlueTraderApp() {
                             }
                             val avgGain = gains.filter { it > 0 }.sum()
                             val avgLoss = -gains.filter { it < 0 }.sum()
-                            val rsi = if (avgLoss == 0.0) 100.0 else 100.0 - (100.0 / (1.0 + avgGain / avgLoss))
+                            val rsi = when { avgGain == 0.0 && avgLoss == 0.0 -> 50.0; avgLoss == 0.0 -> 70.0; else -> 100.0 - (100.0 / (1.0 + avgGain / avgLoss)) }
                             val buySignal = owned <= 0.0 && fastAvg > slowAvg && botCoin.price > fastAvg && rsi in 45.0..75.0
                             val changeFromEntry = if (entry > 0.0) (botCoin.price - entry) / entry * 100.0 else 0.0
                             val drawdownFromPeak = if (peak > 0.0) (botCoin.price - peak) / peak * 100.0 else 0.0
@@ -178,7 +178,7 @@ private fun BlueTraderApp() {
                                 botPeakPrices[selected] = botCoin.price
                                 trades.add(0, DemoTrade("خرید خودکار دمو", selected, buyAmount, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
                                 botLastAction = "خرید سیگنال‌دار ${fmt.format(buyAmount)} تومان از $selected؛ RSI=${fmt.format(rsi)}"
-                                botStatus = "سیگنال خرید تأیید شد؛ حد سود ۲٪ و حد ضرر ۱٪ فعال است"
+                                botStatus = "خرید دمو ثبت شد؛ حد سود ۱٫۵٪ و حد ضرر ۰٫۸٪ فعال است"
                                 lastBotActionAt = now
                             } else if (sellSignal) {
                                 val proceeds = owned * botCoin.price
@@ -192,14 +192,14 @@ private fun BlueTraderApp() {
                                 botStatus = when {
                                     changeFromEntry >= 1.5 -> "حد سود ۱٫۵٪ فعال شد"
                                     changeFromEntry <= -0.8 -> "حد ضرر ۰٫۸٪ فعال شد"
-                                    else -> "حد ضرر متحرک ۱٪ از سقف فعال شد"
+                                    else -> "حد ضرر متحرک ۰٫۸٪ از سقف فعال شد"
                                 }
                                 lastBotActionAt = now
                             } else {
                                 botStatus = if (owned > 0.0) "دارایی باز است؛ بازده ${fmt.format(changeFromEntry)}٪ | حد سود ۱٫۵٪ | حد ضرر ۰٫۸٪" else "در انتظار سیگنال هم‌زمان روند صعودی و RSI مناسب"
                             }
                         } else {
-                            botStatus = if (samples.size < 12) "در حال جمع‌آوری حداقل ۲۰ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
+                            botStatus = if (samples.size < 12) "در حال جمع‌آوری حداقل ۱۲ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
                     } else if (!botOn) {
                         botStatus = "ربات خاموش است"
