@@ -258,7 +258,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۳.۴ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۳.۵ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
                     }
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
