@@ -121,8 +121,11 @@ private fun BlueTraderApp() {
     val amount = amountText.toDoubleOrNull() ?: 0.0
     val currentValue = holdings.entries.sumOf { (symbol, qty) -> qty * (coins.firstOrNull { it.symbol == symbol }?.price ?: 0.0) }
     val total = cash + currentValue
-    val invested = costBasis.values.sum()
-    val pnl = currentValue - invested
+    val pnl = total - 20_000_000.0
+    val selectedHolding = holdings[selected] ?: 0.0
+    val selectedCost = costBasis[selected] ?: 0.0
+    val selectedPnl = selectedHolding * (currentCoin?.price ?: 0.0) - selectedCost
+    val estimatedQty = if (currentCoin != null && currentCoin.price > 0.0) amount / currentCoin.price else 0.0
 
     LaunchedEffect(botOn, selected) {
         while (true) {
@@ -187,6 +190,7 @@ private fun BlueTraderApp() {
         val coin = currentCoin ?: return
         if (amount <= 0.0 || coin.price <= 0.0) return
         val qty = amount / coin.price
+        var tradedQty = qty
         if (isBuy) {
             if (amount > cash) return
             cash -= amount
@@ -196,13 +200,14 @@ private fun BlueTraderApp() {
             val owned = holdings[coin.symbol] ?: 0.0
             val sellQty = min(owned, qty)
             if (sellQty <= 0.0) return
+            tradedQty = sellQty
             val proceeds = sellQty * coin.price
             val averageCost = if (owned > 0) (costBasis[coin.symbol] ?: 0.0) / owned else 0.0
             cash += proceeds
             holdings[coin.symbol] = owned - sellQty
             costBasis[coin.symbol] = max(0.0, (costBasis[coin.symbol] ?: 0.0) - sellQty * averageCost)
         }
-        trades.add(0, DemoTrade(if (isBuy) "خرید دمو" else "فروش دمو", coin.symbol, if (isBuy) amount else qty * coin.price, coin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
+        trades.add(0, DemoTrade(if (isBuy) "خرید دمو" else "فروش دمو", coin.symbol, tradedQty * coin.price, coin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
         amountText = "1000000"
     }
 
@@ -218,7 +223,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۳.۳ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۳.۴ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
                     }
                     Text("₿", color = Gold, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 }
@@ -260,7 +265,11 @@ private fun BlueTraderApp() {
                 item { CardBox {
                     Text("معامله آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("بازار انتخابی: $selected", color = Color.White)
-                    Text("قیمت: ${currentCoin?.let { fmt.format(it.price) } ?: "در انتظار قیمت"} تومان", color = Muted)
+                    Text("قیمت هر واحد: ${currentCoin?.let { fmt.format(it.price) } ?: "در انتظار قیمت"} تومان", color = Muted)
+                    Text("مقدار تقریبی ارز برای این مبلغ: ${fmt.format(estimatedQty)} ${selected.substringBefore("/")}", color = Mint, fontWeight = FontWeight.Bold)
+                    Text("موجودی ارز شما: ${fmt.format(selectedHolding)} ${selected.substringBefore("/")}", color = Color.White)
+                    Text("ارزش فعلی این دارایی: ${fmt.format(selectedHolding * (currentCoin?.price ?: 0.0))} تومان", color = Muted)
+                    Text("سود/زیان این ارز: ${fmt.format(selectedPnl)} تومان", color = if (selectedPnl >= 0) Mint else Color(0xFFFF7777), fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = amountText, onValueChange = { amountText = it.filter(Char::isDigit) }, label = { Text("مبلغ معامله (تومان)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { executeTrade(true) }, enabled = currentCoin != null && amount > 0 && amount <= cash, modifier = Modifier.weight(1f)) { Text("خرید فرضی") }
@@ -276,7 +285,8 @@ private fun BlueTraderApp() {
                             Text(trade.side, color = if (trade.side.startsWith("خرید")) Mint else Gold)
                             Text(trade.symbol, color = Color.White)
                         }
-                        Text("مبلغ: ${fmt.format(trade.amount)} تومان • قیمت: ${fmt.format(trade.price)}", color = Muted, fontSize = 12.sp)
+                        Text("مبلغ: ${fmt.format(trade.amount)} تومان • قیمت هر واحد: ${fmt.format(trade.price)} تومان", color = Muted, fontSize = 12.sp)
+                        Text("مقدار ارز معامله‌شده: ${fmt.format(if (trade.price > 0) trade.amount / trade.price else 0.0)} ${trade.symbol.substringBefore("/")}", color = Mint, fontSize = 12.sp)
                         Text(trade.time, color = Muted, fontSize = 11.sp)
                     }
                 }
@@ -294,12 +304,19 @@ private fun BlueTraderApp() {
                     Text("روش آزمایشی: خرید با رشد حداقل ۰٫۲۰٪ و فروش با افت حداقل ۰٫۲۰٪ نسبت به بررسی قبلی؛ هر معامله حداکثر ۵٪ موجودی نقد و با فاصله حداقل ۶۰ ثانیه.", color = Muted, fontSize = 11.sp)
                 } }
             }
-            if (tab == 0) {
+            if (tab == 0 || tab == 2) {
                 item { CardBox {
-                    Text("نمودار قیمت $selected", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("نمودار قیمت ارز انتخابی: $selected", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("قیمت فعلی: ${currentCoin?.let { fmt.format(it.price) } ?: "در انتظار قیمت"} تومان", color = Mint)
                     val points = historyPrices[selected]?.toList() ?: emptyList()
-                    PriceChart(points, Modifier.fillMaxWidth().height(110.dp))
-                    Text("نمودار از زمان باز بودن برنامه به‌تدریج داده جمع می‌کند.", color = Muted, fontSize = 11.sp)
+                    PriceChart(points, Modifier.fillMaxWidth().height(130.dp))
+                    if (points.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("کمینه: ${fmt.format(points.minOrNull() ?: 0.0)}", color = Muted, fontSize = 11.sp)
+                            Text("بیشینه: ${fmt.format(points.maxOrNull() ?: 0.0)}", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                    Text("نمودار مخصوص همین ارز است و از زمان باز بودن برنامه داده‌های قیمت را ثبت می‌کند.", color = Muted, fontSize = 11.sp)
                 } }
             }
             item { Spacer(Modifier.height(18.dp)) }
