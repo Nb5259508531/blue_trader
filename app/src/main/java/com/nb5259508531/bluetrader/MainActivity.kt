@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -213,7 +214,16 @@ private fun BlueTraderApp() {
         amountText = "1000000"
     }
 
-    Scaffold(containerColor = Navy, bottomBar = {
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            painter = painterResource(id = R.drawable.baloch_trader_logo),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            alpha = 0.22f
+        )
+        Box(Modifier.fillMaxSize().background(Navy.copy(alpha = 0.82f)))
+        Scaffold(containerColor = Color.Transparent, bottomBar = {
         NavigationBar(containerColor = Panel) {
             listOf("خانه", "بازار", "معاملات", "ربات").forEachIndexed { index, label ->
                 NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "↔", "⚙")[index], fontSize = 18.sp) }, label = { Text(label) })
@@ -322,6 +332,7 @@ private fun BlueTraderApp() {
                 } }
             }
             item { Spacer(Modifier.height(18.dp)) }
+        }
         }
     }
 }
