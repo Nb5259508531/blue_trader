@@ -112,6 +112,8 @@ private fun BlueTraderApp() {
     var amountText by remember { mutableStateOf("1000000") }
     val holdings = remember { mutableStateMapOf<String, Double>() }
     val costBasis = remember { mutableStateMapOf<String, Double>() }
+    val botEntryPrices = remember { mutableStateMapOf<String, Double>() }
+    val botPeakPrices = remember { mutableStateMapOf<String, Double>() }
     val trades = remember { mutableStateListOf<DemoTrade>() }
     val historyPrices = remember { mutableStateMapOf<String, SnapshotStateList<Double>>() }
     var tab by remember { mutableIntStateOf(0) }
@@ -145,37 +147,59 @@ private fun BlueTraderApp() {
                     lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     val botCoin = fresh.firstOrNull { it.symbol == selected }
                     if (botOn && botCoin != null) {
-                        val samples = historyPrices[selected]
-                        val previous = if (samples != null && samples.size >= 2) samples[samples.lastIndex - 1] else 0.0
+                        val samples = historyPrices[selected]?.toList() ?: emptyList()
                         val now = System.currentTimeMillis()
-                        val change = if (previous > 0.0) (botCoin.price - previous) / previous * 100.0 else 0.0
-                        if (now - lastBotActionAt >= 60000L) {
-                            val owned = holdings[selected] ?: 0.0
-                            if (owned <= 0.0 && cash >= 100000.0) {
+                        val owned = holdings[selected] ?: 0.0
+                        val entry = botEntryPrices[selected] ?: 0.0
+                        val peak = max(botPeakPrices[selected] ?: botCoin.price, botCoin.price)
+                        botPeakPrices[selected] = peak
+                        if (samples.size >= 20 && now - lastBotActionAt >= 60000L) {
+                            val fastAvg = samples.takeLast(5).average()
+                            val slowAvg = samples.takeLast(20).average()
+                            val gains = samples.takeLast(15).zipWithNext().mapNotNull { (a, b) ->
+                                if (a > 0.0) (b - a) / a * 100.0 else null
+                            }
+                            val avgGain = gains.filter { it > 0 }.sum()
+                            val avgLoss = -gains.filter { it < 0 }.sum()
+                            val rsi = if (avgLoss == 0.0) 100.0 else 100.0 - (100.0 / (1.0 + avgGain / avgLoss))
+                            val buySignal = owned <= 0.0 && fastAvg > slowAvg && botCoin.price > fastAvg && rsi in 50.0..68.0
+                            val changeFromEntry = if (entry > 0.0) (botCoin.price - entry) / entry * 100.0 else 0.0
+                            val drawdownFromPeak = if (peak > 0.0) (botCoin.price - peak) / peak * 100.0 else 0.0
+                            val sellSignal = owned > 0.0 && (changeFromEntry >= 2.0 || changeFromEntry <= -1.0 || drawdownFromPeak <= -1.0)
+                            if (buySignal && cash >= 100000.0) {
                                 val buyAmount = min(cash * 0.05, 1000000.0)
                                 val qty = buyAmount / botCoin.price
                                 cash -= buyAmount
                                 holdings[selected] = qty
                                 costBasis[selected] = (costBasis[selected] ?: 0.0) + buyAmount
+                                botEntryPrices[selected] = botCoin.price
+                                botPeakPrices[selected] = botCoin.price
                                 trades.add(0, DemoTrade("خرید خودکار دمو", selected, buyAmount, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
-                                botLastAction = "خرید خودکار ${fmt.format(buyAmount)} تومان از $selected"
-                                botStatus = "خرید اولیه دمو انجام شد؛ اکنون منتظر سیگنال فروش"
+                                botLastAction = "خرید سیگنال‌دار ${fmt.format(buyAmount)} تومان از $selected؛ RSI=${fmt.format(rsi)}"
+                                botStatus = "سیگنال خرید تأیید شد؛ حد سود ۲٪ و حد ضرر ۱٪ فعال است"
                                 lastBotActionAt = now
-                            } else if (owned > 0.0 && previous > 0.0 && change <= -0.20) {
+                            } else if (sellSignal) {
                                 val proceeds = owned * botCoin.price
                                 cash += proceeds
                                 holdings[selected] = 0.0
                                 costBasis[selected] = 0.0
+                                botEntryPrices.remove(selected)
+                                botPeakPrices.remove(selected)
                                 trades.add(0, DemoTrade("فروش خودکار دمو", selected, proceeds, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
-                                botLastAction = "فروش خودکار $selected به ارزش ${fmt.format(proceeds)} تومان"
-                                botStatus = "سیگنال منفی؛ فروش دمو انجام شد"
+                                botLastAction = "فروش خودکار $selected؛ بازده ${fmt.format(changeFromEntry)}٪"
+                                botStatus = when {
+                                    changeFromEntry >= 2.0 -> "حد سود ۲٪ فعال شد"
+                                    changeFromEntry <= -1.0 -> "حد ضرر ۱٪ فعال شد"
+                                    else -> "حد ضرر متحرک ۱٪ از سقف فعال شد"
+                                }
                                 lastBotActionAt = now
                             } else {
-                                botStatus = if (owned > 0.0) "ربات فعال است؛ دارایی دارد و منتظر افت ۰٫۲۰٪ برای فروش است" else "ربات فعال است؛ موجودی نقد کافی نیست"
+                                botStatus = if (owned > 0.0) "دارایی باز است؛ بازده ${fmt.format(changeFromEntry)}٪ | حد سود ۲٪ | حد ضرر ۱٪" else "در انتظار سیگنال هم‌زمان روند صعودی و RSI مناسب"
                             }
                         } else {
-                            botStatus = "ربات فعال است؛ زمان انتظار پس از معامله"
+                            botStatus = if (samples.size < 20) "در حال جمع‌آوری حداقل ۲۰ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
+                    }
                     } else if (!botOn) {
                         botStatus = "ربات خاموش است"
                     }
@@ -311,7 +335,7 @@ private fun BlueTraderApp() {
                     }
                     Text("وضعیت: $botStatus", color = if (botOn) Mint else Muted, fontWeight = FontWeight.Bold)
                     Text("آخرین عملکرد: $botLastAction", color = Color.White, fontSize = 12.sp)
-                    Text("روش آزمایشی: پس از روشن‌کردن، خرید اولیه حداکثر ۵٪ موجودی نقد (تا سقف ۱ میلیون تومان دمو)؛ فروش با افت حداقل ۰٫۲۰٪؛ فاصله معاملات حداقل ۶۰ ثانیه.", color = Muted, fontSize = 11.sp)
+                    Text("روش دمو: تحلیل ۲۰ نمونه قیمت، میانگین ۵/۲۰ دوره و RSI؛ ورود با تأیید روند؛ حد سود ۲٪، حد ضرر ۱٪ و حد ضرر متحرک ۱٪ از سقف؛ هر معامله حداکثر ۵٪ نقد تا سقف ۱ میلیون تومان.", color = Muted, fontSize = 11.sp)
                 } }
             }
             if (tab == 0 || tab == 2) {
