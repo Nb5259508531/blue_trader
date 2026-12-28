@@ -86,7 +86,7 @@ private suspend fun loadBitpinPrices(): List<Coin> = withContext(Dispatchers.IO)
         val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         val root: Any = if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
         val rows = jsonRows(root)
-        val wanted = listOf("BTC", "ETH", "SOL", "USDT")
+        val wanted = listOf("BTC", "ETH", "SOL", "USDT", "TRX", "BONK", "SHIB")
         wanted.mapNotNull { base ->
             val row = rows.firstOrNull { item ->
                 val symbol = (item.optString("symbol") + " " + item.optString("market")).uppercase(Locale.ROOT)
@@ -98,7 +98,7 @@ private suspend fun loadBitpinPrices(): List<Coin> = withContext(Dispatchers.IO)
             val change = listOf("daily_change_percent", "change_percent", "percentage", "change").firstNotNullOfOrNull { key ->
                 row.optString(key).replace("%", "").toDoubleOrNull()
             } ?: 0.0
-            Coin("$base/IRT", when (base) { "BTC" -> "بیت‌کوین"; "ETH" -> "اتریوم"; "SOL" -> "سولانا"; else -> "تتر" }, price, change)
+            Coin("$base/IRT", when (base) { "BTC" -> "بیت‌کوین"; "ETH" -> "اتریوم"; "SOL" -> "سولانا"; "USDT" -> "تتر"; "TRX" -> "ترون"; "BONK" -> "بونک"; "SHIB" -> "شیبا اینو"; else -> base }, price, change)
         }
     } finally { connection.disconnect() }
 }
