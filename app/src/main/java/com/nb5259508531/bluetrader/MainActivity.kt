@@ -231,7 +231,6 @@ private fun BlueTraderApp() {
                             botStatus = if (samples.size < 12) "در حال جمع‌آوری حداقل ۱۲ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
                     }
-                        }
                     } else {
                         botStatus = "ربات خاموش است"
                     }
