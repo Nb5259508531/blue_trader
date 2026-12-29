@@ -178,7 +178,7 @@ private fun BlueTraderApp() {
                                 botEntryPrices[botSymbol] = botCoin.price
                                 botPeakPrices[botSymbol] = botCoin.price
                                 trades.add(0, DemoTrade("خرید خودکار دمو", botSymbol, buyAmount, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
-                                botLastAction = "خرید سیگنال‌دار ${fmt.format(buyAmount)} تومان از $selected؛ RSI=${fmt.format(rsi)}"
+                                botLastAction = "خرید سیگنال‌دار ${fmt.format(buyAmount)} تومان از $botSymbol؛ RSI=${fmt.format(rsi)}"
                                 botStatus = "خرید دمو ثبت شد؛ حد سود ۱٫۵٪ و حد ضرر ۰٫۸٪ فعال است"
                                 lastBotActionAt = now
                             } else if (sellSignal) {
@@ -202,7 +202,9 @@ private fun BlueTraderApp() {
                         } else {
                             botStatus = if (samples.size < 12) "در حال جمع‌آوری حداقل ۱۲ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
-                    }                    } else {
+                    }
+                        }
+                    } else {
                         botStatus = "ربات خاموش است"
                     }
                 } else marketStatus = "پاسخ دریافت شد؛ نمادهای موردنظر در خروجی نبودند."
