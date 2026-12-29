@@ -10,8 +10,8 @@ android {
         applicationId = "com.nb5259508531.bluetrader.v19"
         minSdk = 23
         targetSdk = 35
-        versionCode = 33
-        versionName = "3.3"
+        versionCode = 70
+        versionName = "7.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
