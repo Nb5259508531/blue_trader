@@ -1,9 +1,9 @@
-name: Build Balo Trader 3.2 APK
+name: Build Baloch Trader 7.0 APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, version-7-demo-stability]
 
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: balo-trader-3.2-apk
+          name: baloch-trader-7.0-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
