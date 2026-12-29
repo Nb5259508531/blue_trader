@@ -134,7 +134,7 @@ private fun BlueTraderApp() {
     val selectedPnl = selectedHolding * (currentCoin?.price ?: 0.0) - selectedCost
     val estimatedQty = if (currentCoin != null && currentCoin.price > 0.0) amount / currentCoin.price else 0.0
 
-    LaunchedEffect(botOn, selected) {
+    LaunchedEffect(botOn) {
         while (true) {
             try {
                 val fresh = loadBitpinPrices()
@@ -147,14 +147,15 @@ private fun BlueTraderApp() {
                     }
                     marketStatus = "قیمت‌های عمومی بیت‌پین دریافت شد"
                     lastUpdate = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-                    val botCoin = fresh.firstOrNull { it.symbol == selected }
-                    if (botOn && botCoin != null) {
-                        val samples = historyPrices[selected]?.toList() ?: emptyList()
+                    if (botOn) {
+                        fresh.forEach { botCoin ->
+                        val botSymbol = botCoin.symbol
+                        val samples = historyPrices[botSymbol]?.toList() ?: emptyList()
                         val now = System.currentTimeMillis()
-                        val owned = holdings[selected] ?: 0.0
-                        val entry = botEntryPrices[selected] ?: 0.0
-                        val peak = max(botPeakPrices[selected] ?: botCoin.price, botCoin.price)
-                        botPeakPrices[selected] = peak
+                        val owned = holdings[botSymbol] ?: 0.0
+                        val entry = botEntryPrices[botSymbol] ?: 0.0
+                        val peak = max(botPeakPrices[botSymbol] ?: botCoin.price, botCoin.price)
+                        botPeakPrices[botSymbol] = peak
                         if (samples.size >= 12 && now - lastBotActionAt >= 45000L) {
                             val fastAvg = samples.takeLast(4).average()
                             val slowAvg = samples.takeLast(12).average()
@@ -172,23 +173,23 @@ private fun BlueTraderApp() {
                                 val buyAmount = min(cash * 0.05, 1000000.0)
                                 val qty = buyAmount / botCoin.price
                                 cash -= buyAmount
-                                holdings[selected] = qty
-                                costBasis[selected] = (costBasis[selected] ?: 0.0) + buyAmount
-                                botEntryPrices[selected] = botCoin.price
-                                botPeakPrices[selected] = botCoin.price
-                                trades.add(0, DemoTrade("خرید خودکار دمو", selected, buyAmount, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
+                                holdings[botSymbol] = qty
+                                costBasis[botSymbol] = (costBasis[botSymbol] ?: 0.0) + buyAmount
+                                botEntryPrices[botSymbol] = botCoin.price
+                                botPeakPrices[botSymbol] = botCoin.price
+                                trades.add(0, DemoTrade("خرید خودکار دمو", botSymbol, buyAmount, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
                                 botLastAction = "خرید سیگنال‌دار ${fmt.format(buyAmount)} تومان از $selected؛ RSI=${fmt.format(rsi)}"
                                 botStatus = "خرید دمو ثبت شد؛ حد سود ۱٫۵٪ و حد ضرر ۰٫۸٪ فعال است"
                                 lastBotActionAt = now
                             } else if (sellSignal) {
                                 val proceeds = owned * botCoin.price
                                 cash += proceeds
-                                holdings[selected] = 0.0
-                                costBasis[selected] = 0.0
-                                botEntryPrices.remove(selected)
-                                botPeakPrices.remove(selected)
-                                trades.add(0, DemoTrade("فروش خودکار دمو", selected, proceeds, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
-                                botLastAction = "فروش خودکار $selected؛ بازده ${fmt.format(changeFromEntry)}٪"
+                                holdings[botSymbol] = 0.0
+                                costBasis[botSymbol] = 0.0
+                                botEntryPrices.remove(botSymbol)
+                                botPeakPrices.remove(botSymbol)
+                                trades.add(0, DemoTrade("فروش خودکار دمو", botSymbol, proceeds, botCoin.price, SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date())))
+                                botLastAction = "فروش خودکار $botSymbol؛ بازده ${fmt.format(changeFromEntry)}٪"
                                 botStatus = when {
                                     changeFromEntry >= 1.5 -> "حد سود ۱٫۵٪ فعال شد"
                                     changeFromEntry <= -0.8 -> "حد ضرر ۰٫۸٪ فعال شد"
@@ -201,7 +202,7 @@ private fun BlueTraderApp() {
                         } else {
                             botStatus = if (samples.size < 12) "در حال جمع‌آوری حداقل ۱۲ نمونه قیمت برای تحلیل" else "ربات فعال است؛ فاصله ایمنی معاملات"
                         }
-                    } else if (!botOn) {
+                    }                    } else {
                         botStatus = "ربات خاموش است"
                     }
                 } else marketStatus = "پاسخ دریافت شد؛ نمادهای موردنظر در خروجی نبودند."
@@ -258,7 +259,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۳.۵ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۷.۰ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
                     }
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
@@ -394,7 +395,7 @@ private fun BlueTraderApp() {
             if (tab == 4) {
                 item { CardBox {
                     Text("ربات معامله‌گر آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
-                    Text("ربات فقط در حساب آزمایشی کار می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
+                    Text("ربات همه ارزهای دریافت‌شده را در حساب آزمایشی بررسی می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(if (botOn) "ربات دمو روشن است" else "ربات دمو خاموش است", color = Color.White)
                         Switch(checked = botOn, onCheckedChange = { botOn = it })
