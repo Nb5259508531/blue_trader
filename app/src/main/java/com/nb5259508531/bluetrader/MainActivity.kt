@@ -1,6 +1,7 @@
 package com.nb5259508531.bluetrader
 
 import android.os.Bundle
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -105,18 +107,44 @@ private suspend fun loadBitpinPrices(): List<Coin> = withContext(Dispatchers.IO)
 
 @Composable
 private fun BlueTraderApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("baloch_trader_demo", Context.MODE_PRIVATE) }
     var coins by remember { mutableStateOf(emptyList<Coin>()) }
     var marketStatus by remember { mutableStateOf("در حال اتصال به بازار عمومی بیت‌پین…") }
     var selected by remember { mutableStateOf("BTC/IRT") }
-    var cash by remember { mutableDoubleStateOf(20_000_000.0) }
+    var cash by remember { mutableDoubleStateOf(prefs.getString("cash", null)?.toDoubleOrNull() ?: 20_000_000.0) }
     var amountText by remember { mutableStateOf("1000000") }
     var walletAmountText by remember { mutableStateOf("500000") }
     var walletMessage by remember { mutableStateOf("واریز و برداشت فقط در کیف پول آزمایشی ثبت می‌شود.") }
-    val holdings = remember { mutableStateMapOf<String, Double>() }
-    val costBasis = remember { mutableStateMapOf<String, Double>() }
+    val holdings = remember {
+        mutableStateMapOf<String, Double>().apply {
+            runCatching { JSONObject(prefs.getString("holdings", "{}") ?: "{}") }.getOrNull()?.let { saved ->
+                val keys = saved.keys()
+                while (keys.hasNext()) { val key = keys.next(); put(key, saved.optDouble(key, 0.0)) }
+            }
+        }
+    }
+    val costBasis = remember {
+        mutableStateMapOf<String, Double>().apply {
+            runCatching { JSONObject(prefs.getString("cost_basis", "{}") ?: "{}") }.getOrNull()?.let { saved ->
+                val keys = saved.keys()
+                while (keys.hasNext()) { val key = keys.next(); put(key, saved.optDouble(key, 0.0)) }
+            }
+        }
+    }
     val botEntryPrices = remember { mutableStateMapOf<String, Double>() }
     val botPeakPrices = remember { mutableStateMapOf<String, Double>() }
-    val trades = remember { mutableStateListOf<DemoTrade>() }
+    val trades = remember {
+        mutableStateListOf<DemoTrade>().apply {
+            runCatching { JSONArray(prefs.getString("trades", "[]") ?: "[]") }.getOrNull()?.let { saved ->
+                for (i in 0 until saved.length()) {
+                    saved.optJSONObject(i)?.let { item ->
+                        add(DemoTrade(item.optString("side"), item.optString("symbol"), item.optDouble("amount"), item.optDouble("price"), item.optString("time")))
+                    }
+                }
+            }
+        }
+    }
     val historyPrices = remember { mutableStateMapOf<String, SnapshotStateList<Double>>() }
     var tab by remember { mutableIntStateOf(0) }
     var botOn by remember { mutableStateOf(false) }
@@ -213,6 +241,28 @@ private fun BlueTraderApp() {
             }
             delay(15000)
         }
+    }
+
+    LaunchedEffect(cash, holdings.toMap(), costBasis.toMap(), trades.toList()) {
+        val holdingsJson = JSONObject().apply { holdings.forEach { (key, value) -> put(key, value) } }
+        val costsJson = JSONObject().apply { costBasis.forEach { (key, value) -> put(key, value) } }
+        val tradesJson = JSONArray().apply {
+            trades.forEach { trade ->
+                put(JSONObject().apply {
+                    put("side", trade.side)
+                    put("symbol", trade.symbol)
+                    put("amount", trade.amount)
+                    put("price", trade.price)
+                    put("time", trade.time)
+                })
+            }
+        }
+        prefs.edit()
+            .putString("cash", cash.toString())
+            .putString("holdings", holdingsJson.toString())
+            .putString("cost_basis", costsJson.toString())
+            .putString("trades", tradesJson.toString())
+            .apply()
     }
 
     fun executeTrade(isBuy: Boolean) {
