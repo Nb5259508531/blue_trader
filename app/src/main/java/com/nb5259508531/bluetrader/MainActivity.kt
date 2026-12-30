@@ -136,15 +136,11 @@ private suspend fun bitpinReadOnlyWallet(apiKey: String, secretKey: String): Pai
         val root: Any = if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
         val lines = walletBalanceLines(root).distinct().take(50)
         val summary = if (lines.isEmpty()) {
-            "اتصال برقرار شد، اما قالب پاسخ موجودی قابل تشخیص نبود. پاسخ فنی (برای عیب‌یابی):
-" + body.take(1800)
+            "اتصال برقرار شد، اما قالب پاسخ موجودی قابل تشخیص نبود. پاسخ فنی (برای عیب‌یابی):\\n" + body.take(1800)
         } else {
-            "تعداد دارایی‌های دریافت‌شده: ${lines.size}
-" + lines.joinToString("
-")
+            "تعداد دارایی‌های دریافت‌شده: ${lines.size}\\n" + lines.joinToString("\\n")
         }
-        "اتصال موفق شد؛ اطلاعات کیف پول واقعی از بیت‌پین دریافت شد.
-$summary" to (access to refresh)
+        "اتصال موفق شد؛ اطلاعات کیف پول واقعی از بیت‌پین دریافت شد.\\n$summary" to (access to refresh)
     } finally { wallet.disconnect() }
 }
 
