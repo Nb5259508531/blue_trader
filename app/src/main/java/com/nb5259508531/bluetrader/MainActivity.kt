@@ -22,6 +22,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +52,34 @@ private val fmt = DecimalFormat("#,##0.##")
 
 data class Coin(val symbol: String, val title: String, val price: Double, val change: Double)
 data class DemoTrade(val side: String, val symbol: String, val amount: Double, val price: Double, val time: String)
+
+private suspend fun bitpinConnect(apiKey: String, secretKey: String): String = withContext(Dispatchers.IO) {
+    fun request(url: String, method: String, body: String? = null, bearer: String? = null): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 20000
+            c.readTimeout = 20000
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("Content-Type", "application/json")
+            if (bearer != null) c.setRequestProperty("Authorization", "Bearer $bearer")
+            if (body != null) {
+                c.doOutput = true
+                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw IllegalStateException("بیت‌پین پاسخ HTTP $code داد: " + response.take(240))
+            response
+        } finally { c.disconnect() }
+    }
+    val authBody = JSONObject().put("api_key", apiKey).put("secret_key", secretKey).toString()
+    val auth = JSONObject(request("https://api.bitpin.org/api/v1/usr/authenticate/", "POST", authBody))
+    val access = auth.optString("access").ifBlank { auth.optString("access_token") }
+        .ifBlank { throw IllegalStateException("توکن دسترسی در پاسخ بیت‌پین پیدا نشد.") }
+    request("https://api.bitpin.org/api/v1/wlt/wallets/", "GET", bearer = access)
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,6 +151,13 @@ private fun BlueTraderApp() {
     val trades = remember { mutableStateListOf<DemoTrade>() }
     val historyPrices = remember { mutableStateMapOf<String, SnapshotStateList<Double>>() }
     var tab by remember { mutableIntStateOf(0) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    var apiKeyInput by remember { mutableStateOf("") }
+    var secretKeyInput by remember { mutableStateOf("") }
+    var bitpinStatus by remember { mutableStateOf("حساب واقعی هنوز بررسی نشده است") }
+    var bitpinWalletJson by remember { mutableStateOf("") }
+    var bitpinBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var botOn by remember { mutableStateOf(false) }
     var botStatus by remember { mutableStateOf("ربات خاموش است") }
     var botLastAction by remember { mutableStateOf("هنوز اقدامی انجام نشده است") }
@@ -392,6 +431,45 @@ private fun BlueTraderApp() {
                 }
             }
             if (tab == 4) {
+                item { CardBox {
+                    Text("اتصال حساب واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold)
+                    Text("کلیدها فقط داخل حافظه خصوصی و رمزگذاری‌شده همین گوشی ذخیره می‌شوند؛ به گیت‌هاب ارسال نمی‌شوند.", color = Muted, fontSize = 11.sp)
+                    OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it }, label = { Text("API Key بیت‌پین") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = secretKeyInput, onValueChange = { secretKeyInput = it }, label = { Text("Secret Key بیت‌پین") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        if (apiKeyInput.isBlank() || secretKeyInput.isBlank()) {
+                            bitpinStatus = "ابتدا هر دو کلید API را وارد کنید."
+                        } else {
+                            bitpinBusy = true
+                            bitpinStatus = "در حال بررسی کلیدها و دریافت کیف پول بیت‌پین…"
+                            scope.launch {
+                                try {
+                                    val wallet = bitpinConnect(apiKeyInput.trim(), secretKeyInput.trim())
+                                    val masterKey = MasterKey.Builder(appContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+                                    val prefs = EncryptedSharedPreferences.create(
+                                        appContext, "bitpin_secure_keys", masterKey,
+                                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                                    )
+                                    prefs.edit().putString("api_key", apiKeyInput.trim()).putString("secret_key", secretKeyInput.trim()).apply()
+                                    bitpinWalletJson = runCatching { JSONObject(wallet).toString(2) }.getOrElse { wallet }
+                                    bitpinStatus = "اتصال موفق؛ پاسخ کیف پول واقعی از بیت‌پین دریافت شد."
+                                } catch (e: Exception) {
+                                    bitpinWalletJson = ""
+                                    bitpinStatus = "اتصال ناموفق: ${e.message ?: "خطای نامشخص"}"
+                                } finally { bitpinBusy = false }
+                            }
+                        }
+                    }, enabled = !bitpinBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (bitpinBusy) "در حال بررسی…" else "بررسی اتصال و دریافت موجودی")
+                    }
+                    Text(bitpinStatus, color = if (bitpinWalletJson.isNotBlank()) Mint else Gold, fontSize = 12.sp)
+                    if (bitpinWalletJson.isNotBlank()) {
+                        Text("پاسخ کیف پول واقعی بیت‌پین", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(bitpinWalletJson, color = Mint, fontSize = 11.sp)
+                    }
+                    Text("این نسخه فقط اتصال و خواندن کیف پول را آزمایش می‌کند؛ هیچ سفارش واقعی ارسال نمی‌شود.", color = Gold, fontSize = 11.sp)
+                } }
                 item { CardBox {
                     Text("ربات معامله‌گر آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("ربات فقط در حساب آزمایشی کار می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
