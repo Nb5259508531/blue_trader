@@ -15,6 +15,8 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -389,9 +391,20 @@ private fun BlueTraderApp() {
         )
         Box(Modifier.fillMaxSize().background(Navy.copy(alpha = 0.82f)))
         Scaffold(containerColor = Color.Transparent, bottomBar = {
-        NavigationBar(containerColor = Panel) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Panel).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات", "گزارشات", "حساب واقعی").forEachIndexed { index, label ->
-                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤", "◉")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
+                Column(
+                    modifier = Modifier.width(76.dp).clickable { tab = index }.padding(vertical = 5.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤", "◉")[index], color = if (tab == index) Mint else Muted, fontSize = 19.sp)
+                    Text(label, color = if (tab == index) Mint else Muted, fontSize = 10.sp, maxLines = 1)
+                }
             }
         }
     }) { padding ->
@@ -400,7 +413,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۷.۰ • بیت‌پین • حالت دمو", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۷.۲ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
                     }
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
