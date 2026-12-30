@@ -464,7 +464,7 @@ private fun BlueTraderApp() {
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
             }
-            if (tab != 6) {
+            if (tab != 6 && tab != 7) {
                 item {
                     Button(onClick = { tab = 6 }, modifier = Modifier.fillMaxWidth()) {
                         Text("ورود به حساب واقعی بیت‌پین و بررسی موجودی")
@@ -479,7 +479,7 @@ private fun BlueTraderApp() {
                     }
                     Text("دارایی‌ها: ${fmt.format(currentValue)} تومان", color = Muted, fontSize = 12.sp)
                 } }
-            } else {
+            } else if (tab == 6) {
                 item { CardBox {
                     Text("حساب واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                     Text("این صفحه فقط اطلاعات واقعی صرافی را می‌خواند؛ موجودی آزمایشی در این بخش نمایش داده نمی‌شود.", color = Color.White)
