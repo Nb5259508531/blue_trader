@@ -414,12 +414,17 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۷.۲ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۷.۴ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
                     }
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
             }
             if (tab != 6) {
+                item {
+                    Button(onClick = { tab = 6 }, modifier = Modifier.fillMaxWidth()) {
+                        Text("ورود به حساب واقعی بیت‌پین و بررسی موجودی")
+                    }
+                }
                 item { CardBox {
                     Text("حساب دمو • موجودی آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("${fmt.format(total)} تومان", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
