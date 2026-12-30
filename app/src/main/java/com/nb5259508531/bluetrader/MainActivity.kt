@@ -1,6 +1,16 @@
 package com.nb5259508531.bluetrader
 
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -56,6 +66,81 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Mint, background = Navy, surface = Panel)) { BlueTraderApp() } }
     }
+}
+
+
+private object LocalVault {
+    private const val alias = "baloch_trader_bitpin_v1"
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build())
+        return generator.generateKey()
+    }
+    fun seal(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+    }
+    fun open(value: String?): String {
+        if (value.isNullOrBlank()) return ""
+        return try {
+            val bytes = Base64.decode(value, Base64.NO_WRAP)
+            val iv = bytes.copyOfRange(0, 12)
+            val encrypted = bytes.copyOfRange(12, bytes.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        } catch (_: Exception) { "" }
+    }
+}
+
+private suspend fun bitpinReadOnlyWallet(apiKey: String, secretKey: String): Pair<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+    val auth = (URL("https://api.bitpin.org/api/v1/usr/authenticate/").openConnection() as HttpURLConnection)
+    val authJson: JSONObject
+    try {
+        auth.requestMethod = "POST"
+        auth.connectTimeout = 15000
+        auth.readTimeout = 15000
+        auth.doOutput = true
+        auth.setRequestProperty("Accept", "application/json")
+        auth.setRequestProperty("Content-Type", "application/json")
+        auth.outputStream.use { it.write(JSONObject().put("api_key", apiKey).put("secret_key", secretKey).toString().toByteArray(Charsets.UTF_8)) }
+        val code = auth.responseCode
+        val body = (if (code in 200..299) auth.inputStream else auth.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw IllegalStateException("احراز هویت ناموفق بود (HTTP $code). کلیدها و مجوز API را بررسی کن.")
+        authJson = JSONObject(body)
+    } finally { auth.disconnect() }
+    val access = authJson.optString("access")
+    val refresh = authJson.optString("refresh")
+    if (access.isBlank()) throw IllegalStateException("توکن دسترسی از بیت‌پین دریافت نشد.")
+    val wallet = (URL("https://api.bitpin.org/api/v1/wlt/wallets/").openConnection() as HttpURLConnection)
+    try {
+        wallet.requestMethod = "GET"
+        wallet.connectTimeout = 15000
+        wallet.readTimeout = 15000
+        wallet.setRequestProperty("Accept", "application/json")
+        wallet.setRequestProperty("Authorization", "Bearer $access")
+        val code = wallet.responseCode
+        val body = (if (code in 200..299) wallet.inputStream else wallet.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw IllegalStateException("دریافت موجودی ناموفق بود (HTTP $code).")
+        val root = JSONObject(body)
+        val rows = jsonRows(root)
+        val lines = rows.mapNotNull { row ->
+            val currency = listOf("currency", "asset", "symbol", "code").firstNotNullOfOrNull { k -> row.optString(k).takeIf { it.isNotBlank() && it != "null" } }
+            val balance = listOf("balance", "total", "amount").firstNotNullOfOrNull { k -> row.optString(k).takeIf { it.isNotBlank() && it != "null" } }
+            val available = listOf("available", "available_balance", "free").firstNotNullOfOrNull { k -> row.optString(k).takeIf { it.isNotBlank() && it != "null" } }
+            if (currency != null && balance != null) "$currency: $balance" + (available?.let { " (قابل معامله: $it)" } ?: "") else null
+        }.distinct().take(30)
+        val summary = if (lines.isEmpty()) body.take(3500) else lines.joinToString("\n")
+        "اتصال موفق شد؛ فقط اطلاعات کیف پول خوانده شد.\n$summary" to (access to refresh)
+    } finally { wallet.disconnect() }
 }
 
 private fun jsonRows(value: Any?): List<JSONObject> {
@@ -147,6 +232,11 @@ private fun BlueTraderApp() {
     }
     val historyPrices = remember { mutableStateMapOf<String, SnapshotStateList<Double>>() }
     var tab by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var apiKeyInput by remember { mutableStateOf(LocalVault.open(prefs.getString("bitpin_api_key_enc", null))) }
+    var secretInput by remember { mutableStateOf(LocalVault.open(prefs.getString("bitpin_secret_enc", null))) }
+    var realWalletStatus by remember { mutableStateOf("برای مشاهده موجودی واقعی، کلید فقط‌خواندنی بیت‌پین را وارد کن.") }
+    var realWalletBusy by remember { mutableStateOf(false) }
     var botOn by remember { mutableStateOf(false) }
     var botStatus by remember { mutableStateOf("ربات خاموش است") }
     var botLastAction by remember { mutableStateOf("هنوز اقدامی انجام نشده است") }
@@ -300,8 +390,8 @@ private fun BlueTraderApp() {
         Box(Modifier.fillMaxSize().background(Navy.copy(alpha = 0.82f)))
         Scaffold(containerColor = Color.Transparent, bottomBar = {
         NavigationBar(containerColor = Panel) {
-            listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات", "گزارشات").forEachIndexed { index, label ->
-                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
+            listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات", "گزارشات", "حساب واقعی").forEachIndexed { index, label ->
+                NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤", "◉")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 10.sp) })
             }
         }
     }) { padding ->
@@ -406,6 +496,51 @@ private fun BlueTraderApp() {
                 }
                 item { Text("توجه: سود/زیان کل بر اساس ارزش فعلی کیف پول دمو و موجودی اولیه ۲۰ میلیون تومان محاسبه می‌شود.", color = Gold, fontSize = 11.sp) }
             }
+
+            if (tab == 6) {
+                item { CardBox {
+                    Text("اتصال امن حساب واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Text("این بخش فقط موجودی حساب را می‌خواند. در این نسخه هیچ سفارش خریدوفروش، واریز یا برداشتی ارسال نمی‌شود.", color = Muted)
+                    OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it }, label = { Text("API Key بیت‌پین") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = secretInput, onValueChange = { secretInput = it }, label = { Text("API Secret بیت‌پین") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        if (apiKeyInput.isBlank() || secretInput.isBlank()) {
+                            realWalletStatus = "هر دو فیلد API Key و API Secret را وارد کن."
+                        } else {
+                            realWalletBusy = true
+                            realWalletStatus = "در حال احراز هویت و خواندن موجودی…"
+                            scope.launch {
+                                try {
+                                    prefs.edit()
+                                        .putString("bitpin_api_key_enc", LocalVault.seal(apiKeyInput))
+                                        .putString("bitpin_secret_enc", LocalVault.seal(secretInput))
+                                        .apply()
+                                    val result = bitpinReadOnlyWallet(apiKeyInput.trim(), secretInput.trim())
+                                    prefs.edit()
+                                        .putString("bitpin_access_enc", LocalVault.seal(result.second.first))
+                                        .putString("bitpin_refresh_enc", LocalVault.seal(result.second.second))
+                                        .apply()
+                                    realWalletStatus = result.first
+                                } catch (e: Exception) {
+                                    realWalletStatus = e.message ?: "اتصال برقرار نشد؛ شبکه و مجوز کلید را بررسی کن."
+                                } finally { realWalletBusy = false }
+                            }
+                        }
+                    }, enabled = !realWalletBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (realWalletBusy) "در حال بررسی…" else "ذخیره امن و بررسی موجودی")
+                    }
+                    OutlinedButton(onClick = {
+                        prefs.edit().remove("bitpin_api_key_enc").remove("bitpin_secret_enc").remove("bitpin_access_enc").remove("bitpin_refresh_enc").apply()
+                        apiKeyInput = ""
+                        secretInput = ""
+                        realWalletStatus = "اطلاعات ذخیره‌شده از این برنامه پاک شد."
+                    }, enabled = !realWalletBusy, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن کلیدهای ذخیره‌شده") }
+                    Text(realWalletStatus, color = if (realWalletStatus.startsWith("اتصال موفق")) Mint else Gold, fontSize = 12.sp)
+                    Text("امنیت: کلیدها با رمزنگاری AES در Android Keystore روی همین گوشی نگهداری می‌شوند و به مخزن GitHub فرستاده نمی‌شوند. کلید API باید فقط مجوز مشاهده/خواندن داشته باشد و مجوز معامله و برداشت نداشته باشد.", color = Muted, fontSize = 11.sp)
+                    Text("هشدار: بیت‌پین محیط آزمایشی API ندارد؛ این اتصال به حساب واقعی وصل می‌شود، اما این بخش فقط درخواست مشاهده موجودی می‌فرستد.", color = Gold, fontSize = 11.sp)
+                } }
+            }
+
             if (tab == 2) {
                 item { CardBox {
                     Text("کیف پول بلوچ تریدر", color = Gold, fontWeight = FontWeight.Bold)
