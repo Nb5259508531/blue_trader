@@ -136,11 +136,15 @@ private suspend fun bitpinReadOnlyWallet(apiKey: String, secretKey: String): Pai
         val root: Any = if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
         val lines = walletBalanceLines(root).distinct().take(50)
         val summary = if (lines.isEmpty()) {
-            "اتصال برقرار شد، اما قالب پاسخ موجودی قابل تشخیص نبود. پاسخ فنی (برای عیب‌یابی):\n" + body.take(1800)
+            "اتصال برقرار شد، اما قالب پاسخ موجودی قابل تشخیص نبود. پاسخ فنی (برای عیب‌یابی):
+" + body.take(1800)
         } else {
-            "تعداد دارایی‌های دریافت‌شده: ${lines.size}\n" + lines.joinToString("\n")
+            "تعداد دارایی‌های دریافت‌شده: ${lines.size}
+" + lines.joinToString("
+")
         }
-        "اتصال موفق شد؛ اطلاعات کیف پول واقعی از بیت‌پین دریافت شد.\n$summary" to (access to refresh)
+        "اتصال موفق شد؛ اطلاعات کیف پول واقعی از بیت‌پین دریافت شد.
+$summary" to (access to refresh)
     } finally { wallet.disconnect() }
 }
 
@@ -650,7 +654,16 @@ private fun BlueTraderApp() {
                     }
                 }
             }
-            if (tab == 7) {\n                item { CardBox {\n                    Text("ربات واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)\n                    Text("این بخش فعلاً فقط برای آماده‌سازی و نمایش تنظیمات است؛ هیچ سفارش واقعی ارسال نمی‌کند.", color = Color.White)\n                    Text("وضعیت: غیرفعال و ایمن", color = Gold, fontWeight = FontWeight.Bold)\n                    Text("قبل از فعال‌سازی باید اتصال حساب واقعی، موجودی قابل معامله، حداقل مبلغ سفارش، دقت قیمت و مقدار، حد سود، حد ضرر، سقف هر خرید، کنترل سفارش‌های باز و دکمه توقف فوری به‌صورت کامل آزمایش شوند.", color = Muted, fontSize = 12.sp)\n                    Text("توجه: بیت‌پین Sandbox ندارد؛ روشن کردن این ربات در آینده به معنی معامله با پول واقعی خواهد بود و فقط پس از تأیید جداگانه و روشن شما انجام می‌شود.", color = Gold, fontSize = 12.sp)\n                } }\n            }\n            if (tab == 4) {
+            if (tab == 7) {
+                item { CardBox {
+                    Text("ربات واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Text("این بخش فعلاً فقط برای آماده‌سازی و نمایش تنظیمات است؛ هیچ سفارش واقعی ارسال نمی‌کند.", color = Color.White)
+                    Text("وضعیت: غیرفعال و ایمن", color = Gold, fontWeight = FontWeight.Bold)
+                    Text("قبل از فعال‌سازی باید اتصال حساب واقعی، موجودی قابل معامله، حداقل مبلغ سفارش، دقت قیمت و مقدار، حد سود، حد ضرر، سقف هر خرید، کنترل سفارش‌های باز و دکمه توقف فوری به‌صورت کامل آزمایش شوند.", color = Muted, fontSize = 12.sp)
+                    Text("توجه: بیت‌پین Sandbox ندارد؛ روشن کردن این ربات در آینده به معنی معامله با پول واقعی خواهد بود و فقط پس از تأیید جداگانه و روشن شما انجام می‌شود.", color = Gold, fontSize = 12.sp)
+                } }
+            }
+            if (tab == 4) {
                 item { CardBox {
                     Text("ربات معامله‌گر آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("ربات همه ارزهای دریافت‌شده را در حساب آزمایشی بررسی می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
