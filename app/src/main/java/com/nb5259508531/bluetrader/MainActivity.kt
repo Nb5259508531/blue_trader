@@ -546,7 +546,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۷.۶ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۷.۷ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
                     }
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
@@ -659,7 +659,7 @@ private fun BlueTraderApp() {
             if (tab == 6) {
                 item { CardBox {
                     Text("اتصال امن حساب واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                    Text("این بخش فقط موجودی حساب را می‌خواند. در این نسخه هیچ سفارش خریدوفروش، واریز یا برداشتی ارسال نمی‌شود.", color = Muted)
+                    Text("این بخش موجودی حساب را می‌خواند؛ سفارش خریدوفروش فقط پس از تأیید جداگانه شما ارسال می‌شود. واریز و برداشت از داخل برنامه انجام نمی‌شود.", color = Muted)
                     Button(onClick = {
                         if (apiKeyInput.isBlank() || secretInput.isBlank()) {
                             realWalletStatus = "ابتدا API Key و API Secret را در دو کادر پایین وارد کن."
@@ -697,7 +697,7 @@ private fun BlueTraderApp() {
                         realWalletStatus = "اطلاعات ذخیره‌شده از این برنامه پاک شد."
                     }, enabled = !realWalletBusy, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن کلیدهای ذخیره‌شده") }
                     Text(realWalletStatus, color = if (realWalletStatus.startsWith("اتصال موفق")) Mint else Gold, fontSize = 12.sp)
-                    Text("امنیت: کلیدها با رمزنگاری AES در Android Keystore روی همین گوشی نگهداری می‌شوند و به مخزن GitHub فرستاده نمی‌شوند. کلید API باید فقط مجوز مشاهده/خواندن داشته باشد و مجوز معامله و برداشت نداشته باشد.", color = Muted, fontSize = 11.sp)
+                    Text("امنیت: کلیدها با رمزنگاری AES در Android Keystore روی همین گوشی نگهداری می‌شوند و به مخزن GitHub فرستاده نمی‌شوند. برای نمایش کیف پول، مجوز خواندن کافی است؛ برای خریدوفروش، مجوز معامله لازم است. مجوز برداشت را فعال نکن.", color = Muted, fontSize = 11.sp)
                     Text("هشدار: بیت‌پین محیط آزمایشی API ندارد؛ این اتصال به حساب واقعی وصل می‌شود، اما این بخش فقط درخواست مشاهده موجودی می‌فرستد.", color = Gold, fontSize = 11.sp)
                 } }
                 item { CardBox {
