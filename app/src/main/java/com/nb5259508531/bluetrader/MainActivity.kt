@@ -290,7 +290,7 @@ private suspend fun placeBitpinOrder(symbol: String, side: String, amount: Strin
         body.put("stop_price", stopPrice).put("oco_target_price", takeProfitPrice)
     }
     val response = bitpinRealRequest("/api/v1/odr/orders/", access, "POST", body)
-    "سفارش به بیت‌پین ارسال شد. شناسه: ${response.optString("id", "ثبت‌شده")} | وضعیت: ${response.optString("state", "در انتظار")}"
+    return "سفارش به بیت‌پین ارسال شد. شناسه: ${response.optString("id", "ثبت‌شده")} | وضعیت: ${response.optString("state", "در انتظار")}"
 }
 
 private fun realWalletRows(value: Any?): List<String> = when (value) {
