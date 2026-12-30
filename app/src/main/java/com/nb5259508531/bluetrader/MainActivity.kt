@@ -397,7 +397,7 @@ private fun BlueTraderApp() {
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("خانه", "بازار", "کیف پول", "معاملات", "ربات", "گزارشات", "حساب واقعی").forEachIndexed { index, label ->
+            listOf("خانه", "بازار", "حساب دمو", "معاملات", "ربات", "گزارشات", "حساب واقعی").forEachIndexed { index, label ->
                 Column(
                     modifier = Modifier.width(76.dp).clickable { tab = index }.padding(vertical = 5.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -419,15 +419,23 @@ private fun BlueTraderApp() {
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
             }
-            item { CardBox {
-                Text("ارزش کل حساب آزمایشی", color = Muted)
-                Text("${fmt.format(total)} تومان", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("نقد دمو: ${fmt.format(cash)}", color = Mint)
-                    Text("سود/زیان: ${fmt.format(pnl)}", color = if (pnl >= 0) Mint else Color(0xFFFF7777))
-                }
-                Text("دارایی‌ها: ${fmt.format(currentValue)} تومان", color = Muted, fontSize = 12.sp)
-            } }
+            if (tab != 6) {
+                item { CardBox {
+                    Text("حساب دمو • موجودی آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
+                    Text("${fmt.format(total)} تومان", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("نقد دمو: ${fmt.format(cash)}", color = Mint)
+                        Text("سود/زیان: ${fmt.format(pnl)}", color = if (pnl >= 0) Mint else Color(0xFFFF7777))
+                    }
+                    Text("دارایی‌ها: ${fmt.format(currentValue)} تومان", color = Muted, fontSize = 12.sp)
+                } }
+            } else {
+                item { CardBox {
+                    Text("حساب واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Text("این صفحه فقط اطلاعات واقعی صرافی را می‌خواند؛ موجودی آزمایشی در این بخش نمایش داده نمی‌شود.", color = Color.White)
+                    Text(realWalletStatus, color = if (realWalletStatus.startsWith("اتصال موفق")) Mint else Muted, fontSize = 12.sp)
+                } }
+            }
             item { CardBox {
                 Text("وضعیت بازار", color = Gold, fontWeight = FontWeight.Bold)
                 Text(marketStatus, color = Color.White)
@@ -515,14 +523,12 @@ private fun BlueTraderApp() {
                 item { CardBox {
                     Text("اتصال امن حساب واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                     Text("این بخش فقط موجودی حساب را می‌خواند. در این نسخه هیچ سفارش خریدوفروش، واریز یا برداشتی ارسال نمی‌شود.", color = Muted)
-                    OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it }, label = { Text("API Key بیت‌پین") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = secretInput, onValueChange = { secretInput = it }, label = { Text("API Secret بیت‌پین") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
                         if (apiKeyInput.isBlank() || secretInput.isBlank()) {
-                            realWalletStatus = "هر دو فیلد API Key و API Secret را وارد کن."
+                            realWalletStatus = "ابتدا API Key و API Secret را در دو کادر پایین وارد کن."
                         } else {
                             realWalletBusy = true
-                            realWalletStatus = "در حال احراز هویت و خواندن موجودی…"
+                            realWalletStatus = "در حال بررسی اتصال و دریافت موجودی واقعی…"
                             scope.launch {
                                 try {
                                     prefs.edit()
@@ -541,8 +547,10 @@ private fun BlueTraderApp() {
                             }
                         }
                     }, enabled = !realWalletBusy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (realWalletBusy) "در حال بررسی…" else "ذخیره امن و بررسی موجودی")
+                        Text(if (realWalletBusy) "در حال بررسی…" else "بررسی اتصال و دریافت موجودی واقعی")
                     }
+                    OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it }, label = { Text("API Key بیت‌پین") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = secretInput, onValueChange = { secretInput = it }, label = { Text("API Secret بیت‌پین") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedButton(onClick = {
                         prefs.edit().remove("bitpin_api_key_enc").remove("bitpin_secret_enc").remove("bitpin_access_enc").remove("bitpin_refresh_enc").apply()
                         apiKeyInput = ""
