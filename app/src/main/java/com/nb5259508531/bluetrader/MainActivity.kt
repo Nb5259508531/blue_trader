@@ -133,17 +133,62 @@ private suspend fun bitpinReadOnlyWallet(apiKey: String, secretKey: String): Pai
         val code = wallet.responseCode
         val body = (if (code in 200..299) wallet.inputStream else wallet.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
         if (code !in 200..299) throw IllegalStateException("دریافت موجودی ناموفق بود (HTTP $code).")
-        val root = JSONObject(body)
-        val rows = jsonRows(root)
-        val lines = rows.mapNotNull { row ->
-            val currency = listOf("currency", "asset", "symbol", "code").firstNotNullOfOrNull { k -> row.optString(k).takeIf { it.isNotBlank() && it != "null" } }
-            val balance = listOf("balance", "total", "amount").firstNotNullOfOrNull { k -> row.optString(k).takeIf { it.isNotBlank() && it != "null" } }
-            val available = listOf("available", "available_balance", "free").firstNotNullOfOrNull { k -> row.optString(k).takeIf { it.isNotBlank() && it != "null" } }
-            if (currency != null && balance != null) "$currency: $balance" + (available?.let { " (قابل معامله: $it)" } ?: "") else null
-        }.distinct().take(30)
-        val summary = if (lines.isEmpty()) body.take(3500) else lines.joinToString("\n")
-        "اتصال موفق شد؛ فقط اطلاعات کیف پول خوانده شد.\n$summary" to (access to refresh)
+        val root: Any = if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
+        val lines = walletBalanceLines(root).distinct().take(50)
+        val summary = if (lines.isEmpty()) {
+            "اتصال برقرار شد، اما قالب پاسخ موجودی قابل تشخیص نبود. پاسخ فنی (برای عیب‌یابی):\\n" + body.take(1800)
+        } else {
+            "تعداد دارایی‌های دریافت‌شده: ${lines.size}\\n" + lines.joinToString("\\n")
+        }
+        "اتصال موفق شد؛ اطلاعات کیف پول واقعی از بیت‌پین دریافت شد.\\n$summary" to (access to refresh)
     } finally { wallet.disconnect() }
+}
+
+private fun walletBalanceLines(value: Any?, currencyHint: String? = null): List<String> {
+    fun field(obj: JSONObject, names: List<String>): String? {
+        for (name in names) {
+            if (!obj.has(name) || obj.isNull(name)) continue
+            val v = obj.opt(name)
+            if (v is JSONObject || v is JSONArray) continue
+            val text = v.toString()
+            if (text.isNotBlank() && text != "null") return text
+        }
+        return null
+    }
+    return when (value) {
+        is JSONArray -> (0 until value.length()).flatMap { index ->
+            walletBalanceLines(value.opt(index), currencyHint)
+        }
+        is JSONObject -> {
+            val currency = field(value, listOf("currency", "asset", "symbol", "code", "coin")) ?: currencyHint
+            val total = field(value, listOf("total", "balance", "amount"))
+            val free = field(value, listOf("free", "available", "available_balance"))
+            val used = field(value, listOf("used", "frozen", "locked"))
+            val ownLine = if (!currency.isNullOrBlank() && (total != null || free != null || used != null)) {
+                buildString {
+                    append(currency.uppercase(Locale.ROOT))
+                    if (total != null) append(" | کل: $total")
+                    if (free != null) append(" | قابل استفاده: $free")
+                    if (used != null) append(" | مسدود: $used")
+                }
+            } else null
+            val children = mutableListOf<String>()
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val child = value.opt(key)
+                if (child is JSONObject || child is JSONArray) {
+                    val hint = key.takeIf {
+                        it.matches(Regex("^[A-Za-z0-9]{2,12}$")) &&
+                            it.lowercase(Locale.ROOT) !in setOf("data", "results", "wallets", "items", "pagination", "meta", "free", "used", "total")
+                    }
+                    children.addAll(walletBalanceLines(child, hint ?: currencyHint))
+                }
+            }
+            (listOfNotNull(ownLine) + children).distinct()
+        }
+        else -> emptyList()
+    }
 }
 
 private fun jsonRows(value: Any?): List<JSONObject> {
@@ -448,7 +493,7 @@ private fun BlueTraderApp() {
                 Text("قیمت‌ها عمومی هستند و به کلید API نیاز ندارند.", color = Muted, fontSize = 11.sp)
             } }
             if (tab == 1 || tab == 0) {
-                item { Text("قیمت‌های بازار", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+                item { Text("قیمت‌های عمومی بازار بیت‌پین", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
                 items(coins) { coin ->
                     CardBox {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
