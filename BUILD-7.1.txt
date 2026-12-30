@@ -1,0 +1,4 @@
+Baloch Trader 7.1 - Bitpin read-only wallet connection.
+Branch: bitpin-readonly-v1
+Trading and withdrawals are disabled in this build.
+API credentials are encrypted locally with Android Keystore.
