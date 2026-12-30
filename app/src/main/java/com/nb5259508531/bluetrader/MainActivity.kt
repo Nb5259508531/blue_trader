@@ -238,6 +238,74 @@ private suspend fun loadBitpinPrices(): List<Coin> = withContext(Dispatchers.IO)
     } finally { connection.disconnect() }
 }
 
+private suspend fun loadBitpinCandles(symbol: String, timeframe: String): List<Double> = withContext(Dispatchers.IO) {
+    val now = System.currentTimeMillis() / 1000L
+    val seconds = when (timeframe) { "15m" -> 900L; "1h" -> 3600L; "4h" -> 14400L; "1d" -> 86400L; else -> 3600L }
+    val from = now - 100L * seconds
+    val market = symbol.replace("/", "_")
+    val conn = (URL("https://api.bitpin.org/api/v1/mkt/candles/?symbol=$market&res=$timeframe&from=$from&to=$now").openConnection() as HttpURLConnection)
+    try {
+        conn.requestMethod = "GET"; conn.connectTimeout = 15000; conn.readTimeout = 15000
+        conn.setRequestProperty("Accept", "application/json")
+        val code = conn.responseCode
+        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw IllegalStateException("نمودار بیت‌پین دریافت نشد (HTTP $code)")
+        val root: Any = if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
+        fun closes(v: Any?): List<Double> = when (v) {
+            is JSONArray -> (0 until v.length()).flatMap { closes(v.opt(it)) }
+            is JSONObject -> {
+                val close = v.optString("close").toDoubleOrNull()
+                if (close != null) listOf(close) else closes(v.opt("results") ?: v.opt("data") ?: v.opt("candles"))
+            }
+            else -> emptyList()
+        }
+        closes(root).takeLast(100)
+    } finally { conn.disconnect() }
+}
+
+private suspend fun bitpinRealRequest(path: String, access: String, method: String = "GET", payload: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    if (access.isBlank()) throw IllegalStateException("ابتدا اتصال حساب واقعی را بررسی کن.")
+    val conn = (URL("https://api.bitpin.org$path").openConnection() as HttpURLConnection)
+    try {
+        conn.requestMethod = method; conn.connectTimeout = 15000; conn.readTimeout = 15000
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("Authorization", "Bearer $access")
+        if (payload != null) {
+            conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw IllegalStateException(if (code == 401) "نشست منقضی شده؛ دوباره اتصال حساب واقعی را بررسی کن." else "درخواست بیت‌پین ناموفق بود (HTTP $code): ${body.take(240)}")
+        if (body.trimStart().startsWith("[")) JSONObject().put("results", JSONArray(body)) else JSONObject(body)
+    } finally { conn.disconnect() }
+}
+
+private suspend fun placeBitpinOrder(symbol: String, side: String, amount: String, price: String, stopPrice: String, takeProfitPrice: String, access: String): String {
+    val body = JSONObject().put("symbol", symbol.replace("/", "_"))
+        .put("type", if (side == "sell" && stopPrice.isNotBlank()) "oco" else "limit")
+        .put("side", side).put("base_amount", amount).put("price", price)
+        .put("identifier", "baloch-${System.currentTimeMillis()}")
+    if (side == "sell" && stopPrice.isNotBlank()) {
+        body.put("stop_price", stopPrice).put("oco_target_price", takeProfitPrice)
+    }
+    val response = bitpinRealRequest("/api/v1/odr/orders/", access, "POST", body)
+    "سفارش به بیت‌پین ارسال شد. شناسه: ${response.optString("id", "ثبت‌شده")} | وضعیت: ${response.optString("state", "در انتظار")}"
+}
+
+private fun realWalletRows(value: Any?): List<String> = when (value) {
+    is JSONArray -> (0 until value.length()).mapNotNull { i ->
+        val row = value.optJSONObject(i) ?: return@mapNotNull null
+        val asset = row.optString("asset", "")
+        if (asset.isBlank()) return@mapNotNull null
+        val free = row.optString("balance", "0").toDoubleOrNull() ?: 0.0
+        val frozen = row.optString("frozen", "0").toDoubleOrNull() ?: 0.0
+        "${asset.uppercase(Locale.ROOT)} | آزاد: ${fmt.format(free)} | قفل‌شده: ${fmt.format(frozen)} | کل: ${fmt.format(free + frozen)}"
+    }
+    is JSONObject -> realWalletRows(value.opt("results") ?: value.opt("data"))
+    else -> emptyList()
+}
+
 @Composable
 private fun BlueTraderApp() {
     val context = LocalContext.current
@@ -285,6 +353,18 @@ private fun BlueTraderApp() {
     var secretInput by remember { mutableStateOf(LocalVault.open(prefs.getString("bitpin_secret_enc", null))) }
     var realWalletStatus by remember { mutableStateOf("برای مشاهده موجودی واقعی، کلید فقط‌خواندنی بیت‌پین را وارد کن.") }
     var realWalletBusy by remember { mutableStateOf(false) }
+    var realWalletRowsState by remember { mutableStateOf(emptyList<String>()) }
+    var realChartPoints by remember { mutableStateOf(emptyList<Double>()) }
+    var realChartStatus by remember { mutableStateOf("نمودار هنوز دریافت نشده است.") }
+    var realTimeframe by remember { mutableStateOf("1h") }
+    var realOrderAmount by remember { mutableStateOf("0.001") }
+    var realOrderPrice by remember { mutableStateOf("") }
+    var realStopPrice by remember { mutableStateOf("") }
+    var realTakeProfitPrice by remember { mutableStateOf("") }
+    var realOrderSide by remember { mutableStateOf("buy") }
+    var realOrderConfirm by remember { mutableStateOf(false) }
+    var realOrderBusy by remember { mutableStateOf(false) }
+    var realOrderStatus by remember { mutableStateOf("هنوز سفارشی ارسال نشده است.") }
     var botOn by remember { mutableStateOf(false) }
     var botStatus by remember { mutableStateOf("ربات خاموش است") }
     var botLastAction by remember { mutableStateOf("هنوز اقدامی انجام نشده است") }
@@ -299,6 +379,13 @@ private fun BlueTraderApp() {
     val selectedCost = costBasis[selected] ?: 0.0
     val selectedPnl = selectedHolding * (currentCoin?.price ?: 0.0) - selectedCost
     val estimatedQty = if (currentCoin != null && currentCoin.price > 0.0) amount / currentCoin.price else 0.0
+
+    LaunchedEffect(tab, selected, realTimeframe) {
+        if (tab == 6) {
+            try { realChartPoints = loadBitpinCandles(selected, realTimeframe); realChartStatus = "نمودار به‌روز شد." }
+            catch (e: Exception) { realChartStatus = e.message ?: "دریافت نمودار ناموفق بود." }
+        }
+    }
 
     LaunchedEffect(botOn) {
         while (true) {
@@ -591,6 +678,8 @@ private fun BlueTraderApp() {
                                         .putString("bitpin_refresh_enc", LocalVault.seal(result.second.second))
                                         .apply()
                                     realWalletStatus = result.first
+                                    val rawWallet = bitpinRealRequest("/api/v1/wlt/wallets/", result.second.first)
+                                    realWalletRowsState = realWalletRows(rawWallet.opt("results") ?: rawWallet)
                                 } catch (e: Exception) {
                                     realWalletStatus = e.message ?: "اتصال برقرار نشد؛ شبکه و مجوز کلید را بررسی کن."
                                 } finally { realWalletBusy = false }
@@ -610,6 +699,76 @@ private fun BlueTraderApp() {
                     Text(realWalletStatus, color = if (realWalletStatus.startsWith("اتصال موفق")) Mint else Gold, fontSize = 12.sp)
                     Text("امنیت: کلیدها با رمزنگاری AES در Android Keystore روی همین گوشی نگهداری می‌شوند و به مخزن GitHub فرستاده نمی‌شوند. کلید API باید فقط مجوز مشاهده/خواندن داشته باشد و مجوز معامله و برداشت نداشته باشد.", color = Muted, fontSize = 11.sp)
                     Text("هشدار: بیت‌پین محیط آزمایشی API ندارد؛ این اتصال به حساب واقعی وصل می‌شود، اما این بخش فقط درخواست مشاهده موجودی می‌فرستد.", color = Gold, fontSize = 11.sp)
+                } }
+                item { CardBox {
+                    Text("کیف پول واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold)
+                    if (realWalletRowsState.isEmpty()) Text("برای دریافت دارایی‌ها ابتدا اتصال حساب واقعی را بررسی کن.", color = Muted)
+                    else realWalletRowsState.forEach { Text(it, color = Color.White, fontSize = 12.sp) }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            try {
+                                val access = LocalVault.open(prefs.getString("bitpin_access_enc", null))
+                                val wallet = bitpinRealRequest("/api/v1/wlt/wallets/", access)
+                                realWalletRowsState = realWalletRows(wallet.opt("results") ?: wallet)
+                                realWalletStatus = "موجودی واقعی به‌روزرسانی شد."
+                            } catch (e: Exception) { realWalletStatus = e.message ?: "دریافت موجودی ناموفق بود." }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("به‌روزرسانی کیف پول واقعی") }
+                    Text("موجودی آزاد از balance و مقدار قفل‌شده از frozen بیت‌پین خوانده می‌شود؛ کیف پول دمو در این بخش دخالتی ندارد.", color = Muted, fontSize = 11.sp)
+                } }
+                item { CardBox {
+                    Text("نمودار واقعی بازار بیت‌پین • $selected", color = Gold, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("15m", "1h", "4h", "1d").forEach { frame ->
+                            OutlinedButton(onClick = {
+                                realTimeframe = frame
+                                scope.launch {
+                                    try { realChartPoints = loadBitpinCandles(selected, frame); realChartStatus = "نمودار به‌روز شد." }
+                                    catch (e: Exception) { realChartStatus = e.message ?: "خطای نمودار" }
+                                }
+                            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(1.dp)) { Text(frame, fontSize = 10.sp) }
+                        }
+                    }
+                    PriceChart(realChartPoints, Modifier.fillMaxWidth().height(150.dp))
+                    Text(realChartStatus, color = Muted, fontSize = 11.sp)
+                } }
+                item { CardBox {
+                    Text("خرید و فروش واقعی • $selected", color = Gold, fontWeight = FontWeight.Bold)
+                    Text("قیمت بازار: ${currentCoin?.let { fmt.format(it.price) } ?: "در انتظار قیمت"} تومان", color = Mint)
+                    OutlinedTextField(value = realOrderAmount, onValueChange = { realOrderAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("مقدار ارز") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = realOrderPrice, onValueChange = { realOrderPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("قیمت سفارش (تومان)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = realStopPrice, onValueChange = { realStopPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("قیمت توقف حد ضرر (اختیاری؛ فروش OCO)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = realTakeProfitPrice, onValueChange = { realTakeProfitPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("قیمت هدف حد سود (اختیاری؛ فروش OCO)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { realOrderSide = "buy"; realOrderConfirm = true }, enabled = !realOrderBusy && (realOrderAmount.toDoubleOrNull() ?: 0.0) > 0 && (realOrderPrice.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.weight(1f)) { Text("خرید واقعی") }
+                        OutlinedButton(onClick = { realOrderSide = "sell"; realOrderConfirm = true }, enabled = !realOrderBusy && (realOrderAmount.toDoubleOrNull() ?: 0.0) > 0 && (realOrderPrice.toDoubleOrNull() ?: 0.0) > 0, modifier = Modifier.weight(1f)) { Text("فروش واقعی") }
+                    }
+                    if (realOrderConfirm) {
+                        Text("تأیید نهایی: این سفارش با پول واقعی در بیت‌پین ثبت می‌شود. ${if (realOrderSide == "buy") "خرید" else "فروش"} $realOrderAmount از $selected به قیمت $realOrderPrice تومان", color = Gold, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                realOrderConfirm = false
+                                realOrderBusy = true
+                                realOrderStatus = "در حال ارسال سفارش واقعی…"
+                                scope.launch {
+                                    try {
+                                        val access = LocalVault.open(prefs.getString("bitpin_access_enc", null))
+                                        val stop = realStopPrice.trim()
+                                        val target = realTakeProfitPrice.trim()
+                                        if ((stop.isBlank()) != (target.isBlank())) throw IllegalStateException("برای حد سود و حد ضرر ترکیبی، هر دو قیمت را وارد کن.")
+                                        if (realOrderSide == "buy" && stop.isNotBlank()) throw IllegalStateException("حد سود و حد ضرر OCO را پس از خرید، برای سفارش فروش وارد کن.")
+                                        realOrderStatus = placeBitpinOrder(selected, realOrderSide, realOrderAmount, realOrderPrice, stop, target, access)
+                                        val wallet = bitpinRealRequest("/api/v1/wlt/wallets/", access)
+                                        realWalletRowsState = realWalletRows(wallet.opt("results") ?: wallet)
+                                    } catch (e: Exception) { realOrderStatus = e.message ?: "سفارش ثبت نشد." }
+                                    finally { realOrderBusy = false }
+                                }
+                            }, enabled = !realOrderBusy, modifier = Modifier.weight(1f)) { Text(if (realOrderBusy) "در حال ارسال…" else "تأیید و ارسال واقعی") }
+                            OutlinedButton(onClick = { realOrderConfirm = false }, modifier = Modifier.weight(1f)) { Text("انصراف") }
+                        }
+                    }
+                    Text(realOrderStatus, color = if (realOrderStatus.startsWith("سفارش به بیت‌پین ارسال شد")) Mint else Gold, fontSize = 11.sp)
+                    Text("حد سود و حد ضرر به‌صورت OCO فقط برای سفارش فروش پشتیبانی می‌شود. سفارش واقعی فقط پس از تأیید جداگانه ارسال می‌شود. کلید API باید مجوز معامله داشته باشد و نیازی به مجوز برداشت نیست. بیت‌پین محیط آزمایشی ندارد.", color = Muted, fontSize = 11.sp)
                 } }
             }
 
