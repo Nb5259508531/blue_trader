@@ -442,13 +442,13 @@ private fun BlueTraderApp() {
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("خانه", "بازار", "حساب دمو", "معاملات", "ربات", "گزارشات", "حساب واقعی").forEachIndexed { index, label ->
+            listOf("خانه", "بازار", "حساب دمو", "معاملات", "ربات دمو", "گزارشات", "حساب واقعی", "ربات واقعی").forEachIndexed { index, label ->
                 Column(
                     modifier = Modifier.width(76.dp).clickable { tab = index }.padding(vertical = 5.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤", "◉")[index], color = if (tab == index) Mint else Muted, fontSize = 19.sp)
+                    Text(listOf("⌂", "↗", "▣", "↔", "⚙", "▤", "◉", "⏸")[index], color = if (tab == index) Mint else Muted, fontSize = 19.sp)
                     Text(label, color = if (tab == index) Mint else Muted, fontSize = 10.sp, maxLines = 1)
                 }
             }
@@ -459,7 +459,7 @@ private fun BlueTraderApp() {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("بلوچ تریدر", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text("نسخه ۷.۴ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
+                        Text("نسخه ۷.۶ • بیت‌پین • دمو و حساب واقعی جداگانه", color = Mint, fontSize = 12.sp)
                     }
                     Image(painter = painterResource(id = R.drawable.baloch_trader_logo), contentDescription = "آیکن بلوچ تریدر", modifier = Modifier.size(64.dp))
                 }
@@ -650,7 +650,7 @@ private fun BlueTraderApp() {
                     }
                 }
             }
-            if (tab == 4) {
+            if (tab == 7) {\n                item { CardBox {\n                    Text("ربات واقعی بیت‌پین", color = Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp)\n                    Text("این بخش فعلاً فقط برای آماده‌سازی و نمایش تنظیمات است؛ هیچ سفارش واقعی ارسال نمی‌کند.", color = Color.White)\n                    Text("وضعیت: غیرفعال و ایمن", color = Gold, fontWeight = FontWeight.Bold)\n                    Text("قبل از فعال‌سازی باید اتصال حساب واقعی، موجودی قابل معامله، حداقل مبلغ سفارش، دقت قیمت و مقدار، حد سود، حد ضرر، سقف هر خرید، کنترل سفارش‌های باز و دکمه توقف فوری به‌صورت کامل آزمایش شوند.", color = Muted, fontSize = 12.sp)\n                    Text("توجه: بیت‌پین Sandbox ندارد؛ روشن کردن این ربات در آینده به معنی معامله با پول واقعی خواهد بود و فقط پس از تأیید جداگانه و روشن شما انجام می‌شود.", color = Gold, fontSize = 12.sp)\n                } }\n            }\n            if (tab == 4) {
                 item { CardBox {
                     Text("ربات معامله‌گر آزمایشی", color = Gold, fontWeight = FontWeight.Bold)
                     Text("ربات همه ارزهای دریافت‌شده را در حساب آزمایشی بررسی می‌کند و هیچ سفارش واقعی به بیت‌پین نمی‌فرستد.", color = Muted)
